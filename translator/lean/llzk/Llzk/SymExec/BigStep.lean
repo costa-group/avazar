@@ -8,6 +8,7 @@ import Llzk.FFConstraints.Basic
 import Llzk.Language.Core.Syntax.AST
 import Llzk.Language.Core.Semantics.BigStep
 import Llzk.FFConstraints.Basic
+import Llzk.Language.Core.Analysis.DefinedVars
 
 
 namespace Llzk.SymExec.BigStep
@@ -17,7 +18,7 @@ open Llzk.Language.Core.Semantics.BigStep
 open Llzk.Language.Core.Syntax.AST
 open Llzk.SymExec.Basic
 open Llzk.SymExec.SymInstr
-
+open Llzk.Language.Core.Analysis.DefinedVars
 open Llzk.FFConstraints.Basic
 
 
@@ -190,8 +191,15 @@ def mergeIfBranches {c : ZKConfig}
     : Except String (CmdsSpec c) := do
     let condSpec ← sEvalCond cfg md inSymEnv cond
     let cfg' := { cfg with nextId := condSpec.nextId }
+    let vars := match cfg.out_var_crit with
+                | some r => inSymEnv.keys
+                | none => md.liveness.live_out.toList
     let ifSpec ← mergeIfBranches' cfg' md inSymEnv tbSymEnv ebSymEnv
-                                  tbF ebF md.liveness.live_out.toList emptySymEnv
+                                  tbF ebF
+                                  --md.liveness.live_out.toList
+                                  --inSymEnv.keys
+                                  vars
+                                  emptySymEnv
     return {
       inSymEnv := ifSpec.inSymEnv,
       outSymEnv := ifSpec.outSymEnv,
@@ -341,7 +349,7 @@ def seFuncCallConcrete {c : ZKConfig}
       inSymEnv := symEnv,
       outSymEnv := symEnv',
       f := FFFormula.true,
-      nextId := 0,
+      nextId := cfg.nextId,
       newFFVars := emptyFFVarSet,
       newBoolVars := emptyBoolVarSet
     }
@@ -412,8 +420,15 @@ def seFuncCall {c : ZKConfig}
         seFuncCallSym cfg globals md symEnv specs p fname args outs
 
 
-def symEnvToMacroVarsInfo {c : ZKConfig} (symEnv : SymEnv c) : MacroVarsInfo c :=
+def symEnvToMacroVarsInfo {c : ZKConfig} (cfg : SymExecConfig c) (symEnv : SymEnv c) : MacroVarsInfo c :=
   symEnv.toList.foldl (fun acc (id, symVal) =>
+    -- Skip bindings whose variable name doesn't match the output criterion.
+    let incvars := match cfg.out_var_crit with
+                  | some r => r.test id
+                  | none => true
+    if !incvars then
+      acc
+    else
     match symVal with
     | .ffVar v =>
       match v with
@@ -695,9 +710,15 @@ end
 
 
 def genInitialSymEnv {c : ZKConfig}
-  (md : FuncMD) (args : List Param)
+  (cfg : SymExecConfig c) (md : FuncMD) (f : Func c) (args : List Param)
   : Except String (Nat × List FFVar × SymEnv c) := do
-  let symEnv := emptySymEnv
+--  let symEnv := emptySymEnv
+  let symEnv : SymEnv c :=
+    match cfg.out_var_crit with
+    | some _ =>
+      (definedVarsOfFunc f).foldl
+        (fun env id => setVar env id (SymValue.ffVar (SymFFVar.const 0))) emptySymEnv
+    | none => emptySymEnv
   let rec loop (symEnv : SymEnv c) (args : List Param) (nextId : Nat) (acc : List FFVar)
     : Except String (Nat × List FFVar × SymEnv c) :=
     match args with
@@ -803,7 +824,7 @@ def seExecFunc {c : ZKConfig}
     : Except String (FuncSpec c) := do
   match f with
   | .mk name params rets body =>
-    let (nextId, inVars, symEnv) ← genInitialSymEnv md params
+    let (nextId, inVars, symEnv) ← genInitialSymEnv cfg md f params
     let cfg' := { cfg with nextId := nextId }
     let bodySpec ← seCmds cfg' globals symEnv specs p body
     let cfg'' := { cfg' with nextId := bodySpec.nextId }
@@ -823,7 +844,7 @@ def seExecFunc {c : ZKConfig}
       f := { name := name,
              params := allVars,
              body := bodySpecF,
-             vars_info := symEnvToMacroVarsInfo senv'
+             vars_info := symEnvToMacroVarsInfo cfg senv'
           },
       nextId := nextId,
       numAuxFFVars := ffAuxVars.length,
