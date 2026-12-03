@@ -143,7 +143,7 @@ def grumpkin : ZKConfig := {
 instance : Fact grumpkin.p.Prime := ⟨grumpkin.p_prime⟩
 
 def bls12377 : ZKConfig := {
-  k := 254
+  k := 253
   p := bls12377_p
   p_prime := bls12377_is_prime
   p_fits := by rfl
