@@ -714,11 +714,10 @@ def genInitialSymEnv {c : ZKConfig}
   : Except String (Nat × List FFVar × SymEnv c) := do
 --  let symEnv := emptySymEnv
   let symEnv : SymEnv c :=
-    match cfg.out_var_crit with
-    | some _ =>
-      (definedVarsOfFunc f).foldl
-        (fun env id => setVar env id (SymValue.ffVar (SymFFVar.const 0))) emptySymEnv
-    | none => emptySymEnv
+    -- Every variable used in the function starts as the constant 0, as in the
+    -- concrete semantics (`evalFun` in `Language/Core/Semantics/BigStep.lean`).
+    (usedVariablesOfFunc f).foldl
+      (fun env id => setVar env id (SymValue.ffVar (SymFFVar.const 0))) emptySymEnv
   let rec loop (symEnv : SymEnv c) (args : List Param) (nextId : Nat) (acc : List FFVar)
     : Except String (Nat × List FFVar × SymEnv c) :=
     match args with

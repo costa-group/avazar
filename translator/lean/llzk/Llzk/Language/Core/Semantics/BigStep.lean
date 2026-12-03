@@ -138,7 +138,7 @@ def evalFun {c : ZKConfig} (cfg : SemConfig c)
       match func with
        | Func.mk _ params rets body =>
         --   let vars_env ← bindInParams (emptyEnv c) params args
-           let vars_env ← bindInParams (zeroInitEnv (definedVarsOfFunc func)) params args
+           let vars_env ← bindInParams (zeroInitEnv (usedVariablesOfFunc func)) params args
            let st := ⟨vars_env⟩
            let st' ← evalCmds cfg globals funcs' st body
            let rets ← bindOutParams st'.vars rets

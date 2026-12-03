@@ -7,12 +7,17 @@ import Llzk.Language.Core.Syntax.AST
    variable is defaulted to 0 before execution starts, so a variable assigned along one branch
    of a conditional but not the other is still always defined afterwards (rather than being
    "maybe defined", which would force environments to have different domains along different
-   branches of the same function). See `evalFunCall` in `Semantics/BigStep.lean`.
+   branches of the same function). See `evalFun` in `Semantics/BigStep.lean`.
 
    The language isn't strongly typed, so no attempt is made here to track whether a variable
    is eventually used as an array or a finite-field value -- everything defaults to a scalar
    0, and `new_array`/`copy_array` overwrite that default the first time the variable is
    actually used as an array.
+
+   `usedVariablesOfFunc` (below) is the set actually used to build that initial
+   environment, both in the concrete semantics (`evalFun` in `Semantics/BigStep.lean`) and
+   in symbolic execution (`genInitialSymEnv` in `SymExec/BigStep.lean`).
+   `definedVarsOfFunc` is currently unused.
 -/
 
 namespace Llzk.Language.Core.Analysis.DefinedVars
@@ -54,5 +59,80 @@ def definedVarsOfFunc {c : ZKConfig} (f : Func c) : VarIDSet :=
     let initVars := params.foldl (fun acc p => acc.insert p.name) retvars
     let vs := definedVarsCmds initVars body
     vs
+
+/- Variables *used* in a function: every variable that is written, or read through a
+   simple expression, anywhere in the body.
+
+   Unlike `definedVarsOfFunc`, a variable that is only read (never assigned) is included.
+   This makes the initial environment of a function independent of which assignments the
+   body contains: removing a dead assignment (see `Useless_commands.lean`) cannot make a
+   variable that is still read become undefined. For example, in
+   `%y = %x; %x = 1` the variable `%x` must be zero-initialised both before and after
+   removing the dead `%x = 1`.
+
+   Array *sources* are deliberately not included: `arr` in `read_array _ arr _`,
+   `src` in `copy_array _ src` and `arr` in `write_array arr _ _`. `read_array` and
+   `copy_array` fall back to the global environment when the array is not a local
+   variable, so zero-initialising a global array's name as a local scalar would shadow it.
+   (`write_array` only works on local arrays, and a zero scalar is not one.)
+
+   The size of `new_array` is not included either: it is evaluated in an empty
+   environment (`evalConstSimpleExpr`), so it never reads a local variable. -/
+
+/-- Adds the variable of a simple expression, if any. -/
+def usedVarsSimpleExpr {c : ZKConfig} (vars : VarIDSet) (s : SimpleExpr c) : VarIDSet :=
+  match s with
+  | .var id => vars.insert id
+  | .val _ => vars
+
+/-- Adds the variables of a list of simple expressions. -/
+def usedVarsSimpleExprs {c : ZKConfig} (vars : VarIDSet) (ss : List (SimpleExpr c)) : VarIDSet :=
+  ss.foldl usedVarsSimpleExpr vars
+
+/-- Adds the variables of an expression. -/
+def usedVarsExpr {c : ZKConfig} (vars : VarIDSet) (e : Expr c) : VarIDSet :=
+  match e with
+  | .bop _ s1 s2 => usedVarsSimpleExpr (usedVarsSimpleExpr vars s1) s2
+  | .uop _ s => usedVarsSimpleExpr vars s
+  | .id s => usedVarsSimpleExpr vars s
+
+/-- Adds the variables of a condition. -/
+def usedVarsCond {c : ZKConfig} (vars : VarIDSet) (cond : Cond c) : VarIDSet :=
+  match cond with
+  | .eq s1 s2 => usedVarsSimpleExpr (usedVarsSimpleExpr vars s1) s2
+
+mutual
+
+def usedVarsCom {c : ZKConfig} (vars : VarIDSet) (cmd : Com c) : VarIDSet :=
+  match cmd with
+  | .skip                    => vars
+  | .assert e                => usedVarsSimpleExpr vars e
+  | .assign id e             => usedVarsExpr (vars.insert id) e
+  | .if_stmt cond tb eb      => usedVarsCmds (usedVarsCmds (usedVarsCond vars cond) tb) eb
+  | .loop_exp rep body       => usedVarsCmds (usedVarsSimpleExpr vars rep) body
+  | .loop _ body             => usedVarsCmds vars body
+  | .new_array id _          => vars.insert id -- size: evaluated in an empty environment
+  | .read_array id _ idx     => usedVarsSimpleExpr (vars.insert id) idx -- not the array
+  | .write_array _ idx value => usedVarsSimpleExpr (usedVarsSimpleExpr vars idx) value
+  | .copy_array dst _        => vars.insert dst -- not the source array
+  | .func_call outs _ args   => usedVarsSimpleExprs (outs.foldl (fun acc id => acc.insert id) vars) args
+
+def usedVarsCmds {c : ZKConfig} (vars : VarIDSet) (cmds : List (ComWithMD c)) : VarIDSet :=
+  match cmds with
+  | [] => vars
+  | i :: rest =>
+    match i with
+    | .mk _ cmd => usedVarsCmds (usedVarsCom vars cmd) rest
+
+end
+
+/-- Every variable a function uses (writes, or reads through a simple expression),
+    including its parameters and return variables. Array sources are excluded; see above. -/
+def usedVariablesOfFunc {c : ZKConfig} (f : Func c) : VarIDSet :=
+  match f with
+  | .mk _name params rets body =>
+    let retvars := rets.foldl (fun acc p => acc.insert p.name) emptyVarIDSet
+    let initVars := params.foldl (fun acc p => acc.insert p.name) retvars
+    usedVarsCmds initVars body
 
 end Llzk.Language.Core.Analysis.DefinedVars
