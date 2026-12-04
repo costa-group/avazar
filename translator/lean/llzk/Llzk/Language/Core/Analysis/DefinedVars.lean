@@ -60,8 +60,9 @@ def definedVarsOfFunc {c : ZKConfig} (f : Func c) : VarIDSet :=
     let vs := definedVarsCmds initVars body
     vs
 
-/- Variables *used* in a function: every variable that is written, or read through a
-   simple expression, anywhere in the body.
+/- Variables *used* in a function: every variable that appears anywhere in the body
+   (written, read through a simple expression, or used as an array), except the
+   names of global arrays.
 
    Unlike `definedVarsOfFunc`, a variable that is only read (never assigned) is included.
    This makes the initial environment of a function independent of which assignments the
@@ -70,11 +71,16 @@ def definedVarsOfFunc {c : ZKConfig} (f : Func c) : VarIDSet :=
    `%y = %x; %x = 1` the variable `%x` must be zero-initialised both before and after
    removing the dead `%x = 1`.
 
-   Array *sources* are deliberately not included: `arr` in `read_array _ arr _`,
-   `src` in `copy_array _ src` and `arr` in `write_array arr _ _`. `read_array` and
-   `copy_array` fall back to the global environment when the array is not a local
-   variable, so zero-initialising a global array's name as a local scalar would shadow it.
-   (`write_array` only works on local arrays, and a zero scalar is not one.)
+   Names of global arrays (`isGlobal`) are never included, even if the body assigns
+   to them: `read_array` and `copy_array` fall back to the global environment when the
+   array is not a local variable, so zero-initialising a global's name as a local scalar
+   would hide the global. Such a name becomes local only when an assignment to it is
+   actually executed. Excluding globals by name (instead of excluding every array
+   source) keeps the set stable under removal of dead commands: whether a name is local
+   at the start of a function does not depend on which assignments survive.
+
+   Parameters and return variables are always included (parameters are then
+   overwritten with the arguments).
 
    The size of `new_array` is not included either: it is evaluated in an empty
    environment (`evalConstSimpleExpr`), so it never reads a local variable. -/
@@ -112,9 +118,10 @@ def usedVarsCom {c : ZKConfig} (vars : VarIDSet) (cmd : Com c) : VarIDSet :=
   | .loop_exp rep body       => usedVarsCmds (usedVarsSimpleExpr vars rep) body
   | .loop _ body             => usedVarsCmds vars body
   | .new_array id _          => vars.insert id -- size: evaluated in an empty environment
-  | .read_array id _ idx     => usedVarsSimpleExpr (vars.insert id) idx -- not the array
-  | .write_array _ idx value => usedVarsSimpleExpr (usedVarsSimpleExpr vars idx) value
-  | .copy_array dst _        => vars.insert dst -- not the source array
+  | .read_array id arr idx   => usedVarsSimpleExpr ((vars.insert id).insert arr) idx
+  | .write_array arr idx value =>
+      usedVarsSimpleExpr (usedVarsSimpleExpr (vars.insert arr) idx) value
+  | .copy_array dst src      => (vars.insert dst).insert src
   | .func_call outs _ args   => usedVarsSimpleExprs (outs.foldl (fun acc id => acc.insert id) vars) args
 
 def usedVarsCmds {c : ZKConfig} (vars : VarIDSet) (cmds : List (ComWithMD c)) : VarIDSet :=
@@ -126,13 +133,13 @@ def usedVarsCmds {c : ZKConfig} (vars : VarIDSet) (cmds : List (ComWithMD c)) : 
 
 end
 
-/-- Every variable a function uses (writes, or reads through a simple expression),
-    including its parameters and return variables. Array sources are excluded; see above. -/
-def usedVariablesOfFunc {c : ZKConfig} (f : Func c) : VarIDSet :=
+/-- Every variable appearing in a function's body except global names, plus its
+    parameters and return variables. See above. -/
+def usedVariablesOfFunc {c : ZKConfig} (isGlobal : VarID → Bool) (f : Func c) : VarIDSet :=
   match f with
   | .mk _name params rets body =>
-    let retvars := rets.foldl (fun acc p => acc.insert p.name) emptyVarIDSet
-    let initVars := params.foldl (fun acc p => acc.insert p.name) retvars
-    usedVarsCmds initVars body
+    let bodyVars := (usedVarsCmds emptyVarIDSet body).filter (fun v => !isGlobal v)
+    let retvars := rets.foldl (fun acc p => acc.insert p.name) bodyVars
+    params.foldl (fun acc p => acc.insert p.name) retvars
 
 end Llzk.Language.Core.Analysis.DefinedVars
