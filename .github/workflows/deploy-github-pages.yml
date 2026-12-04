@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Install mdBook
         run: |
@@ -25,9 +25,12 @@ jobs:
           sudo mv mdbook /usr/local/bin/
 
       - name: Install katex plugins
-        uses: taiki-e/install-action@v2
-        with:
-          tool: mdbook-katex
+        run: |
+          # Pinned: mdbook-katex >= 0.10.0 targets mdbook 0.5 and fails with
+          # mdbook 0.4.x ("missing field `items`"). 0.9.3 is the last version
+          # with official prebuilt binaries.
+          curl -L https://github.com/lzanini/mdbook-katex/releases/download/0.9.3-binaries/mdbook-katex-v0.9.3-x86_64-unknown-linux-gnu.tar.gz | tar xz
+          sudo mv mdbook-katex /usr/local/bin/
 
       - name: Build Site
         run: mdbook build docs
