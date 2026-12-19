@@ -5,6 +5,7 @@ import Llzk.Language.Core.Analysis.Liveness
 import Llzk.Language.Core.Analysis.Useless_commands
 import Llzk.Language.Core.Analysis.Useless_commands_2iter
 import Llzk.FFConstraints.SMT
+import Llzk.FFConstraints.Stats
 import Llzk.SymExec.BigStep
 import Llzk.SymExec.Basic
 
@@ -22,6 +23,7 @@ open Llzk.SymExec.Basic
 def removeUselessProg2iter := @Llzk.Language.Core.Analysis.Useless_commands_2iter.removeUselessProg
 open Llzk.SymExec.BigStep
 open Llzk.FFConstraints.SMT
+open Llzk.FFConstraints.Stats
 
 open Cli
 
@@ -53,10 +55,10 @@ def buildCfg (c : ZKConfig) (p : Parsed) : Except String (SymExecConfig c):= do
   }
   Except.ok cfg
 
-def symExec (c : ZKConfig) (p : Parsed) (inFile : String) (outStream : IO.FS.Stream) : IO Unit := do
+def symExec (c : ZKConfig) (p : Parsed) (inFile : String) (outStream : IO.FS.Stream) : IO UInt32 := do
      if p.hasFlag "removeuseless2iter" then
-       IO.println s!"Error: -ru2i is only supported with -pp, use -ru for symbolic execution"
-       return
+       IO.eprintln s!"Error: -ru2i is only supported with -pp, use -ru for symbolic execution"
+       return 1
      IO.println s!"Parsing {inFile}..."
      let initialState ← ParserM.fromFile inFile
      let (prog,_) ← StateT.run (@parseProgram c) initialState
@@ -75,12 +77,15 @@ def symExec (c : ZKConfig) (p : Parsed) (inFile : String) (outStream : IO.FS.Str
      let secfg ← match buildCfg c p with
        | Except.ok cfg => pure cfg
        | Except.error e =>
-           IO.println s!"Error building symbolic execution configuration: {e}"
-           return
+           IO.eprintln s!"Error building symbolic execution configuration: {e}"
+           return 1
      match @seExecProg c secfg progToExec mainFunc with
      | Except.error e =>
-         IO.println s!"Error during symbolic execution: {e}"
+         IO.eprintln s!"Error during symbolic execution: {e}"
+         return 1
      | Except.ok constraints =>
+         let bytes ← IO.mkRef 0
+         let outStream := countingStream outStream bytes
          match p.flag! "smt2_format" |>.as! String with
          | "smtlib" =>
             IO.println s!"Generating encoding using SMT-LIB format..."
@@ -93,7 +98,14 @@ def symExec (c : ZKConfig) (p : Parsed) (inFile : String) (outStream : IO.FS.Str
             @printConstraintSystem_asJSON c outStream constraints (p.hasFlag "indent_formula")
             outStream.flush
          | fmt =>
-            IO.println s!"Unsupported SMT output format: {fmt}."
+            IO.eprintln s!"Unsupported SMT output format: {fmt}."
+            return 1
+         if p.hasFlag "stats" then
+           let st := computeStats constraints
+           IO.println s!"stats: bytes={← bytes.get} ff_vars={st.ffVars} bool_vars={st.boolVars} \
+atoms={st.atoms} term_size={st.size} \
+atoms_expanded={st.atomsExpanded} term_size_expanded={st.sizeExpanded}"
+         return 0
 
 /- Pretty printing of a given program -/
 def prettyPrinting
@@ -151,13 +163,19 @@ def runLlzkCmd (p : Parsed) : IO UInt32 := do
     pure (IO.FS.Stream.ofHandle h)
   else
     IO.getStdout
-  if p.hasFlag "prettyprint" then
-     prettyPrinting zkConfig p input outStream
-  else if p.hasFlag "symbolicexec" then
-     symExec zkConfig p input outStream
-  else
-     IO.println "No action specified. Use --help for more information."
-  return 0
+  let code ←
+    if p.hasFlag "prettyprint" then
+      prettyPrinting zkConfig p input outStream
+      pure 0
+    else if p.hasFlag "symbolicexec" then
+      symExec zkConfig p input outStream
+    else
+      IO.eprintln "No action specified. Use --help for more information."
+      pure 1
+  -- don't leave an empty/partial output file behind on failure
+  if code != 0 && p.hasFlag "output" then
+    try IO.FS.removeFile (p.flag! "output" |>.as! String) catch _ => pure ()
+  return code
 
 
 /- Commandline options -/
@@ -176,6 +194,8 @@ def llzkCmd : Cmd := `[Cli|
     o, output : String;      "The output file. If not provided, stdout is used."
     smt2, smt2_format : String;  "The format of the SMT output (smtlib,json). Default is smtlib."
     indent, indent_formula;  "Enable indentation when printing formulas."
+    stats;                   "With -se: print size statistics of the generated formula \
+    (bytes, variables, atomic constraints, term size; also with macro calls expanded)."
     cmpscm, comparison_scheme : String; "Encoding of signed comparison (range_of_diff, normal). \
     Default is range_of_diff."
     boolscm, boolean_scheme : String; "Encoding of boolean variables for bits (range, mul). \

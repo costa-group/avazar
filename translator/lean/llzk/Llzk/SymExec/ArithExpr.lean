@@ -262,13 +262,14 @@ def sEvalExprUimod {c : ZKConfig}
   : Except String (ExprSpec c) := do
   let B ← simpleExprToFF senv s2
   if B.val = 1 then
-    let v ← simpleExprToSymFFVar senv s1
+    -- x mod 1 = 0 for every x
+    let _ ← simpleExprToSymFFVar senv s1
     return {
           inSymEnv := senv,
           outSymEnv := senv,
           f := .true,
-          resTerm := default,
-          res := v,
+          resTerm := FFTerm.val 0,
+          res := SymFFVar.const 0,
           newFFVars := {},
           nextId := cfg.nextId
     }

@@ -203,12 +203,12 @@ def evalPow {c : ZKConfig} (v1 v2 : FF c) : FF c :=
 def evalUidiv {c : ZKConfig} (v1 v2 : FF c) : FF c :=
   let base := v1.val
   let divisor := v2.val
-  (base / divisor : FF c)
+  ((base / divisor : ℕ) : FF c)
 
 def evalUimod {c : ZKConfig} (v1 v2 : FF c) : FF c :=
   let base := v1.val
   let divisor := v2.val
-  (base % divisor : FF c)
+  ((base % divisor : ℕ) : FF c)
 
 /- Bitwise -/
 def evalShl {c : ZKConfig} (v1 v2 : FF c) : FF c :=
