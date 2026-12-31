@@ -66,11 +66,6 @@ def eraseParams (vars : VarIDSet) (params : List Param) : VarIDSet :=
     | [] => vars
     | p :: rest => eraseParams (vars.erase p.name) rest
 
-def listToSet (l : List VarID) : VarIDSet :=
-    match l with
-    | [] => emptyVarIDSet
-    | v :: rest => (listToSet rest).insert v
-
 /- Computing which commands are useless inside a loop body is a backward
    dataflow problem with a back-edge (the body's own live_in feeds back into
    its live_out, since the loop may execute the body again). A single pass
@@ -80,7 +75,31 @@ def listToSet (l : List VarID) : VarIDSet :=
    loop. `loopFixedPointOut` iterates the (deletion-free) liveness
    computation from `Liveness.addLivenessCmds` until the live-out set of the
    loop stops growing, so that the final call to `removeUselessCmds` below
-   uses a sound approximation of liveness. -/
+   uses a sound approximation of liveness.
+
+   Why this cannot just reuse the hard-coded "2 iterations" that
+   `Liveness.addLivenessCmd`'s own `.loop_exp`/`.loop` cases use (see the
+   comment there): that round count is only ever used to *annotate* commands
+   with liveness info for display. If it happens to be wrong for some
+   program, the worst outcome is an inaccurate `-sl` report. Here, the very
+   same kind of live-out set is used to *decide what to physically delete*
+   from the program (`out.contains id` in `removeUselessCmd`'s `.assign`
+   case below, and analogously for arrays/loops/calls). Feeding an
+   under-approximated live-out set into that decision does not just look
+   wrong on screen -- it deletes an assignment the program still needs,
+   producing a different, *incorrect* program. That asymmetry is why this
+   fork needs a live-out set that is provably the true fixed point (checked
+   via the size comparison below, with `fuel` only bounding how
+   long the search may run), rather than a fixed constant justified by an
+   informal argument for why that constant happens to be enough for every
+   program this AST can currently express -- a claim that is not (and,
+   given this project's long-term formal-verification goal, ultimately
+   should be) machine-checked, and that a future extension to the AST
+   (e.g. more precise per-element array liveness, or a new command shape)
+   could quietly invalidate. A hard-coded round count is never told that it
+   stopped too early; `loopFixedPointOut` instead panics rather than
+   silently return a possibly-unsound result if even its own much more
+   generous fuel bound turns out not to be enough. -/
 
 /-- The live-in set of `body` when its live-out set is `out`, without deleting
     any commands (pure liveness propagation, reusable across fixed-point
@@ -89,23 +108,30 @@ def liveInOfBody {c : ZKConfig} (body : List (ComWithMD c)) (out : VarIDSet) : V
     getCmdsLiveIn (Corellzk2smt.Language.Core.Analysis.Liveness.addLivenessCmds body out) out
 
 /-- Iterates `liveInOfBody` starting from `out`, growing the live-out set on
-    each round, until it stabilizes or `fuel` runs out. The live-out set is
+    each round, until it stabilizes (it panics if `fuel` runs out). The live-out set is
     monotonically non-decreasing and bounded by the (finite) set of variables
-    mentioned in `body`, so it is safe (if imprecise) to under-run the fuel:
+    mentioned in `body`:
     the caller should pick `fuel` at least as large as the number of commands
     in `body`, since each additional round of propagation can extend the
     liveness chain through at most one more command. -/
 def loopFixedPointOut {c : ZKConfig}
     (fuel : Nat) (body : List (ComWithMD c)) (out : VarIDSet) : VarIDSet :=
     match fuel with
-    | 0 => out
-    | fuel + 1 => loopFixedPointOut fuel body ((liveInOfBody body out).union out)
+    | 0 => panic "loopFixedPointOut (within remove useless commands): ran out of fuel"
+    | fuel + 1 =>
+        let out' := (liveInOfBody body out).union out
+        -- `out'` contains `out`, so they are equal iff they have the same size
+        if out'.size == out.size then
+          out
+        else
+          loopFixedPointOut fuel body out'
 
 mutual
 
 /- Computes the liveness information for a single command and adds it to the meta data,
    or returns `none` if the command is useless, i.e. if none of the values it produces
-   (the variable it assigns/writes/returns) are in the `out` live-out set. -/
+   (the variable it assigns/writes) are in the `out` live-out set. Function calls are never
+   useless. -/
 def removeUselessCmd {c : ZKConfig} (i : ComWithMD c) (out : VarIDSet)
   : Option (ComWithMD c) :=
     match i with
@@ -148,11 +174,20 @@ def removeUselessCmd {c : ZKConfig} (i : ComWithMD c) (out : VarIDSet)
           let outFix := loopFixedPointOut fuel body out
           let body' := removeUselessCmds body outFix
           -- the loop is useless if the body is empty after removing
-          -- useless commands
-          match body' with
-          | [] => none
-          | _ =>
-              let liveIn := addUsedVarsSimpleExpr (getCmdsLiveIn body' outFix) rep
+          -- useless commands, or if it executes 0 times
+          let zeroIter := match rep with
+            | .val x _ => x == 0
+            | _ => false
+          match body', zeroIter with
+          | [], _ | _, true => none
+          | _, false =>
+              -- if `rep` is a variable it may be 0, and then every variable
+              -- in `out` flows through the loop unchanged
+              let liveInBody := getCmdsLiveIn body' outFix
+              let liveInBody := match rep with
+                | .val _ _ => liveInBody
+                | .var _ => liveInBody.union out
+              let liveIn := addUsedVarsSimpleExpr liveInBody rep
               let cmd' := Com.loop_exp rep body'
               some (ComWithMD.mk
                 { md with liveness := { live_in := liveIn, live_out := out } } cmd')
@@ -162,18 +197,19 @@ def removeUselessCmd {c : ZKConfig} (i : ComWithMD c) (out : VarIDSet)
           let fuel := sizeOfComs body + 1
           let outFix := loopFixedPointOut fuel body out
           let body' := removeUselessCmds body outFix
-          match body' with
-          | [] => none
-          | _ =>
+          -- the loop is useless if the body is empty after removing
+          -- useless commands, or if it executes 0 times
+          match body', rep == 0 with
+          | [], _ | _, true => none
+          | _, false =>
               let liveIn := getCmdsLiveIn body' outFix
               let cmd' := Com.loop rep body'
               some (ComWithMD.mk
                 { md with liveness := { live_in := liveIn, live_out := out } } cmd')
-        | .new_array id _size =>
-          -- live_in = live_out \ {id}
-          -- We do not consider size since it is supposed to be a constant expression.
+        | .new_array id size =>
+          -- live_in = (live_out \ {id}) ∪ usedVars(size)
           -- the new_array is useless if the array is not used later
-          let liveIn := out.erase id
+          let liveIn := addUsedVarsSimpleExpr (out.erase id) size
           match out.contains id with
           | true =>
               some (ComWithMD.mk
@@ -212,17 +248,17 @@ def removeUselessCmd {c : ZKConfig} (i : ComWithMD c) (out : VarIDSet)
               some (ComWithMD.mk
                 { md with liveness := { live_in := liveIn', live_out := out } } cmd)
           | false => none
-        | .func_call rets _id args =>
+        | .func_call rets _ args =>
           -- live_in = (live_out \ rets) ∪ usedVars(args)
-          -- the func_call is useless if none of the return values are used later
+          -- Function calls are always kept, even if none of the return values
+          -- are used later: the callee may fail (out-of-bounds array
+          -- access, division by zero...) and removing the call would turn a
+          -- failing program into a succeeding one (dropping constraints in
+          -- the SMT encoding).
           let out' := eraseVars out rets
           let liveIn := addUsedVarsSimpleExprs out' args
-          let intersection := out.inter (listToSet rets)
-          match intersection.isEmpty with
-          | true => none
-          | false =>
-              some (ComWithMD.mk
-                { md with liveness := { live_in := liveIn, live_out := out } } cmd)
+          some (ComWithMD.mk
+            { md with liveness := { live_in := liveIn, live_out := out } } cmd)
 
 /-- Computes the liveness information for a list of commands and
     removes useless commands -/
@@ -263,8 +299,8 @@ def removeUselessFuncs {c : ZKConfig} (funcs : List (FuncWithMD c)) : List (Func
     commands -/
 def removeUselessProg {c : ZKConfig} (p : ProgWithMD c) : ProgWithMD c :=
     match p with
-    | .mk md funcs =>
+    | .mk md globals funcs =>
         let funcs' := removeUselessFuncs funcs
-        ProgWithMD.mk md funcs'
+        ProgWithMD.mk md globals funcs'
 
 end Corellzk2smt.Language.Core.Analysis.Useless_commands

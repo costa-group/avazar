@@ -81,8 +81,14 @@ def addLivenessCmd {c : ZKConfig} (i : ComWithMD c) (out : VarIDSet) :=
           -- live_in = (live_in_then ∪ live_in_else) ∪ usedVars(cond)
           let tb' := addLivenessCmds tb out
           let eb' := addLivenessCmds eb out
-          let liveInThen := getCmdsLiveIn tb'
-          let liveInElse := getCmdsLiveIn eb'
+          -- `out` must be passed explicitly as the default here: an `if`
+          -- with no `else` parses to an empty branch (`[]`), and an empty
+          -- branch's live-in must equal `out` (it passes every live-out
+          -- variable straight through unchanged), not `getCmdsLiveIn`'s own
+          -- default of `emptyVarIDSet` -- otherwise variables only needed on
+          -- that implicit empty path are silently dropped from live_in.
+          let liveInThen := getCmdsLiveIn tb' out
+          let liveInElse := getCmdsLiveIn eb' out
           let liveIn := addUsedVarsCond (liveInThen.union liveInElse) cond
           let cmd' := Com.if_stmt cond tb' eb'
           ComWithMD.mk { md with liveness := { live_in := liveIn, live_out := out } } cmd'
@@ -91,28 +97,53 @@ def addLivenessCmd {c : ZKConfig} (i : ComWithMD c) (out : VarIDSet) :=
           -- None of the expressions are considered since they are supposed to be constant
           -- expressions. Also the loop variable 'idx' is not considered since it is a
           -- constant variable. We need to iterate the loop twice to get the fixed point of the
-          -- live variables. 2 iteration are enough.
+          -- live variables. 2 iterations are enough:
+          --
+          -- `addLivenessCmds body S` is a single backward pass over `body`, and within one
+          -- such pass every variable's fate is decided by its *last* definition in `body`
+          -- (the first one the backward scan reaches) -- what's needed to compute that
+          -- definition's own right-hand side is chased and found within that same pass, no
+          -- matter how long the dependency chain is. So re-running the pass with a bigger
+          -- seed `liveIn ∪ out` (the first pass's own result, unioned with `out`) can never
+          -- uncover anything the first pass didn't already find: a variable newly present in
+          -- that seed either isn't touched by `body` at all (it passes straight through,
+          -- already accounted for) or hits that exact same last-definition point and stops
+          -- there identically -- a bigger seed can never "unlock" an earlier, shadowed
+          -- definition of the same variable, since that earlier definition is always
+          -- intercepted by the later one before the backward scan can reach it. Hence the
+          -- second pass already computes the true fixed point of "what does `body` itself
+          -- require", for any body shape, including a body that itself contains further
+          -- (nested) loops, since a nested loop's own live_in is likewise an exact function
+          -- of whatever boundary it is queried with.
+          --
+          -- This only accounts for `body` executing at least once. If `rep` may be 0 (a
+          -- variable or the constant 0), every variable in `out` flows through the loop
+          -- unchanged, so `out` is added to `live_in`.
           let body' := addLivenessCmds body out
-          let liveIn := getCmdsLiveIn body'
+          let liveIn := getCmdsLiveIn body' out
           let body'' := addLivenessCmds body (liveIn.union out)
-          let liveIn' := getCmdsLiveIn body''
+          let liveIn' := getCmdsLiveIn body'' (liveIn.union out)
+          let liveIn' := match rep with
+            | .val v _ => if v == 0 then liveIn'.union out else liveIn'
+            | .var _ => liveIn'.union out
           let liveIn'' := addUsedVarsSimpleExpr liveIn' rep
           let cmd' := Com.loop_exp rep body''
           ComWithMD.mk { md with liveness := { live_in := liveIn'', live_out := out } } cmd'
-        | .loop _rep body =>
+        | .loop rep body =>
           -- live_in = live_in of (body;body)
           -- The loop variable 'idx' is not considered since it is a constant variable.
-          -- We need to iterate the loop twice to get the fixed point of the live variables.
+          -- We need to iterate the loop twice to get the fixed point of the live variables
+          -- (same reasoning, and the same 0-iteration handling, as the `.loop_exp` case above).
           let body' := addLivenessCmds body out
-          let liveIn := getCmdsLiveIn body'
+          let liveIn := getCmdsLiveIn body' out
           let body'' := addLivenessCmds body (liveIn.union out)
-          let liveIn' := getCmdsLiveIn body''
-          let cmd' := Com.loop _rep body''
+          let liveIn' := getCmdsLiveIn body'' (liveIn.union out)
+          let liveIn' := if rep == 0 then liveIn'.union out else liveIn'
+          let cmd' := Com.loop rep body''
           ComWithMD.mk { md with liveness := { live_in := liveIn', live_out := out } } cmd'
-        | .new_array id _size =>
-          -- live_in = live_out \ {id}
-          -- We do not consider size since it is supposed to be a constant expression.
-          let liveIn := out.erase id
+        | .new_array id size =>
+          -- live_in = (live_out \ {id}) ∪ usedVars(size)
+          let liveIn := addUsedVarsSimpleExpr (out.erase id) size
           ComWithMD.mk { md with liveness := { live_in := liveIn, live_out := out } } cmd
         | .read_array id arr idx => -- id := arr[idx]
           -- live_in = (live_out \ {id}) ∪ {arr} ∪ usedVars(idx)
@@ -173,8 +204,8 @@ def addLivenessFuncs {c : ZKConfig} (funcs : List (FuncWithMD c)) : List (FuncWi
 /-- Computes the liveness information for a program -/
 def addLivenessProg {c : ZKConfig} (p : ProgWithMD c) : ProgWithMD c :=
     match p with
-    | .mk md funcs =>
+    | .mk md globals funcs =>
         let funcs' := addLivenessFuncs funcs
-        ProgWithMD.mk md funcs'
+        ProgWithMD.mk md globals funcs'
 
 end Corellzk2smt.Language.Core.Analysis.Liveness

@@ -28,10 +28,10 @@ private def mkFunc {c : ZKConfig}
   FuncWithMD.mk { src_info := { row := 0, col := 0 } } (Func.mk name params rets body)
 
 private def mkProg {c : ZKConfig} (funcs : List (FuncWithMD c)) : ProgWithMD c :=
-  ProgWithMD.mk {} funcs
+  ProgWithMD.mk {} [] funcs
 
 private def progFuncs {c : ZKConfig} (p : ProgWithMD c) : List (FuncWithMD c) :=
-  match p with | .mk _ fs => fs
+  match p with | .mk _ _ fs => fs
 
 private def funcMD {c : ZKConfig} (f : FuncWithMD c) : FuncMD :=
   match f with | .mk md _ => md
@@ -124,9 +124,9 @@ example : (progFuncs (removeUselessProg p4Prog)).map bareBody =
 --   result = felt.add tmp fromArr
 -- }
 --
--- Exercises, all in one function: a dead first call whose results (`s2`,
--- `p2`) are never read, while an otherwise-identical second call survives
--- because `sum` is used; a dead array (`deadarr`) together with its dead
+-- Exercises, all in one function: a first call whose results (`s2`,
+-- `p2`) are never read, but which is kept anyway since function calls are never
+-- removed (the callee might fail); a dead array (`deadarr`) together with its dead
 -- write; a dead `array.copy`; a condition (`cond1`) and if-statement that
 -- become dead together once both of their branches turn out to only produce
 -- unused values; and a second if-statement where one branch is partly dead
@@ -168,7 +168,8 @@ private def p5Prog : ProgWithMD F5 := mkProg [p5Helper, p5Main]
 example : (progFuncs (removeUselessProg p5Prog)).map bareBody =
     [ [ .assign "s" (.bop .add (.var "x") (.var "y"))
       , .assign "p" (.bop .mul (.var "x") (.var "y")) ]
-    , [ .func_call ["sum", "prod"] "helper" [.var "x", .var "w"]
+    , [ .func_call ["s2", "p2"] "helper" [.var "x", .var "w"]
+      , .func_call ["sum", "prod"] "helper" [.var "x", .var "w"]
       , .new_array "livearr" (.val 4 4)
       , .write_array "livearr" (.val 0 0) (.var "w")
       , .read_array "fromArr" "livearr" (.val 0 0)

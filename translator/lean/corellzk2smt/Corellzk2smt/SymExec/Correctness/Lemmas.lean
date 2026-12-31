@@ -80,12 +80,12 @@ open Corellzk2smt.SymExec.Correctness.BinaryExpansionCorrectness
 /-- The concrete counterpart of `seFuncCall`: evaluate the arguments, call the function, bind
     the results into the outputs. Mirrors `evalCmd`'s `Com.func_call` case exactly (no monadic
     `.bind`, per house style). -/
-def evalFuncCallCmd {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c) (fname : FName)
+def evalFuncCallCmd {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c) (p : Prog c) (fname : FName)
     (args : List (SimpleExpr c)) (outs : List VarID) (env : Env c) : Except String (Env c) :=
   match evalSimpleExprsToValue env args with
   | Except.error err => Except.error err
   | Except.ok argVals =>
-    match evalFunCall gconf p fname argVals with
+    match evalFunCall gconf globals p fname argVals with
     | Except.error err => Except.error err
     | Except.ok outVals =>
       match setVars env outs outVals with
@@ -4447,7 +4447,7 @@ theorem mergeSymEnv_match_of_eb {c : ZKConfig} (gconf : GlobalConfig c) (ms : Li
     (Sound-only, mirroring `seqComposition_sound`: the converse -- completeness -- additionally
     needs the not-yet-built "a matching concrete env always exists" lemma, so it's deferred.) -/
 theorem mergeIfBranches_sound {c : ZKConfig}
-    (gconf : GlobalConfig c) (sconf : SymExecConfig c) (specs : List (FuncSpec c))
+    (gconf : GlobalConfig c) (globals : Globals c) (sconf : SymExecConfig c) (specs : List (FuncSpec c))
     (symEnv : SymEnv c) (md : CmdMD) (cond : Cond c)
     (tb eb : List (ComWithMD c)) (p : Prog c)
     (tbSpec ebSpec : CmdsSpec c)
@@ -4464,7 +4464,7 @@ theorem mergeIfBranches_sound {c : ZKConfig}
         ebSpec.outSymEnv.get? id = some svEb → sameShape svTb svEb)
     (g : FFFormula c) (hg : encodeCond symEnv cond = Except.ok g)
     (h_tb_sound : ∀ env assignment, EnvMatches assignment symEnv env →
-        ∀ env', evalCmds gconf p env tb = Except.ok env' →
+        ∀ env', evalCmds gconf globals p env tb = Except.ok env' →
           ∃ assignment',
             agreesOnFF (symEnvVars symEnv) assignment assignment' ∧
             (∀ n, Var.ffv n ∉ specVars tbSpec → assignment'.ff n = assignment.ff n) ∧
@@ -4472,7 +4472,7 @@ theorem mergeIfBranches_sound {c : ZKConfig}
             evalFormula gconf assignment' tbSpec.f (specs.map (·.f)) = Except.ok true ∧
             EnvMatches assignment' tbSpec.outSymEnv env')
     (h_eb_sound : ∀ env assignment, EnvMatches assignment symEnv env →
-        ∀ env', evalCmds gconf p env eb = Except.ok env' →
+        ∀ env', evalCmds gconf globals p env eb = Except.ok env' →
           ∃ assignment',
             agreesOnFF (symEnvVars symEnv) assignment assignment' ∧
             (∀ n, Var.ffv n ∉ specVars ebSpec → assignment'.ff n = assignment.ff n) ∧
@@ -4480,7 +4480,7 @@ theorem mergeIfBranches_sound {c : ZKConfig}
             evalFormula gconf assignment' ebSpec.f (specs.map (·.f)) = Except.ok true ∧
             EnvMatches assignment' ebSpec.outSymEnv env')
     (env : Env c) (assignment : Assignment c) (hmatch : EnvMatches assignment symEnv env)
-    (env' : Env c) (hif : evalIfStmt gconf p env md cond tb eb = Except.ok env') :
+    (env' : Env c) (hif : evalIfStmt gconf globals p env md cond tb eb = Except.ok env') :
     ∃ mergedSpec, mergeIfBranches gconf sconf symEnv specs md tbSpec ebSpec cond
         = Except.ok mergedSpec ∧
       ∃ assignment',
@@ -4678,7 +4678,7 @@ theorem mergeIfBranches_sound {c : ZKConfig}
     `mergedEnv_matches_of_side` from the soundness proof, instantiated with the *same*
     assignment on both sides since nothing is being extended here). -/
 theorem mergeIfBranches_complete {c : ZKConfig}
-    (gconf : GlobalConfig c) (sconf : SymExecConfig c) (specs : List (FuncSpec c))
+    (gconf : GlobalConfig c) (globals : Globals c) (sconf : SymExecConfig c) (specs : List (FuncSpec c))
     (symEnv : SymEnv c) (md : CmdMD) (cond : Cond c)
     (tb eb : List (ComWithMD c)) (p : Prog c)
     (tbSpec ebSpec : CmdsSpec c)
@@ -4691,18 +4691,18 @@ theorem mergeIfBranches_complete {c : ZKConfig}
     (h_tb_complete : ∀ env assignment, EnvMatches assignment symEnv env →
         ∀ assignment', agreesOnFF (symEnvVars symEnv) assignment assignment' →
           evalFormula gconf assignment' tbSpec.f (specs.map (·.f)) = Except.ok true →
-          ∃ env', evalCmds gconf p env tb = Except.ok env' ∧
+          ∃ env', evalCmds gconf globals p env tb = Except.ok env' ∧
             EnvMatches assignment' tbSpec.outSymEnv env')
     (h_eb_complete : ∀ env assignment, EnvMatches assignment symEnv env →
         ∀ assignment', agreesOnFF (symEnvVars symEnv) assignment assignment' →
           evalFormula gconf assignment' ebSpec.f (specs.map (·.f)) = Except.ok true →
-          ∃ env', evalCmds gconf p env eb = Except.ok env' ∧
+          ∃ env', evalCmds gconf globals p env eb = Except.ok env' ∧
             EnvMatches assignment' ebSpec.outSymEnv env')
     (env : Env c) (assignment : Assignment c) (hmatch : EnvMatches assignment symEnv env)
     (assignment' : Assignment c)
     (h_ff_agree : agreesOnFF (symEnvVars symEnv) assignment assignment')
     (heval : evalFormula gconf assignment' mergedSpec.f (specs.map (·.f)) = Except.ok true) :
-    ∃ env', evalIfStmt gconf p env md cond tb eb = Except.ok env' ∧
+    ∃ env', evalIfStmt gconf globals p env md cond tb eb = Except.ok env' ∧
       EnvMatches assignment' mergedSpec.outSymEnv env' := by
   have hgsub := encodeCond_vars_subset symEnv cond g hg
   simp only [mergeIfBranches, hg] at hmerge_eq
@@ -6305,7 +6305,7 @@ theorem seqComposition_correct {c : ZKConfig} (gconf : GlobalConfig c) (sconf : 
 
 mutual
 
-theorem seIfStmt_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
+theorem seIfStmt_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c) (p : Prog c)
     (specs : List (FuncSpec c))
     (H_simple : ∀ (sconf : SymExecConfig c) (ctx : FFFormula c) (i : ComWithMD c),
       TranslatesCorrectly gconf sconf specs ctx (fun env => evalSimpleCmd gconf env i)
@@ -6316,7 +6316,7 @@ theorem seIfStmt_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
       fetchFunc p fname = Except.ok (FuncWithMD.mk md func, p') →
       (match func with | Func.mk _ _ rets _ => outs.length = rets.length) →
       TranslatesCorrectly gconf sconf specs ctx
-        (fun env => evalFuncCallCmd gconf p fname args outs env)
+        (fun env => evalFuncCallCmd gconf globals p fname args outs env)
         (fun symEnv => seFuncCall gconf sconf symEnv specs fname args outs))
     (H_simple_domain : ∀ (sconf : SymExecConfig c) (symEnv : SymEnv c) (vars : VarIDSet)
         (md : CmdMD) (cmd : Com c),
@@ -6332,7 +6332,7 @@ theorem seIfStmt_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
     (tb eb : List (ComWithMD c)) :
     TranslatesCorrectlyGiven gconf sconf specs ctx
       (fun symEnv => ∀ id, id ∈ definedVarsCmds (definedVarsCmds vars tb) eb → symEnv.contains id)
-      (fun env => evalIfStmt gconf p env md cond tb eb)
+      (fun env => evalIfStmt gconf globals p env md cond tb eb)
       (fun symEnv => seIfStmt gconf sconf symEnv specs md cond tb eb) := by
   intro symEnv hbelow hvalid hdef spec hspec_eq
   have htb_pre : ∀ id, id ∈ definedVarsCmds vars tb → symEnv.contains id :=
@@ -6352,7 +6352,7 @@ theorem seIfStmt_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
           obtain ⟨htbSpec_in, htbSpec_mono, htbSpec_fresh, htbSpec_below,
             htbSpec_outbelow, htbSpec_outfresh, _htbSpec_validBinRep, htbSpec_sound,
             htbSpec_complete⟩ :=
-            seCmds_correct gconf p specs H_simple H_funcCall H_simple_domain hspecs_cover
+            seCmds_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
               hspecs_rets_cover vars sconf ctx tb symEnv hbelow hvalid htb_pre spec hspec_eq'
           refine ⟨htbSpec_in, htbSpec_mono, htbSpec_fresh, htbSpec_below,
             htbSpec_outbelow, htbSpec_outfresh, _htbSpec_validBinRep, ?_, ?_⟩
@@ -6380,7 +6380,7 @@ theorem seIfStmt_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
           obtain ⟨hebSpec_in, hebSpec_mono, hebSpec_fresh, hebSpec_below,
             hebSpec_outbelow, hebSpec_outfresh, _hebSpec_validBinRep, hebSpec_sound,
             hebSpec_complete⟩ :=
-            seCmds_correct gconf p specs H_simple H_funcCall H_simple_domain hspecs_cover
+            seCmds_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
               hspecs_rets_cover vars sconf ctx eb symEnv hbelow hvalid heb_pre spec hspec_eq'
           refine ⟨hebSpec_in, hebSpec_mono, hebSpec_fresh, hebSpec_below,
             hebSpec_outbelow, hebSpec_outfresh, _hebSpec_validBinRep, ?_, ?_⟩
@@ -6409,15 +6409,15 @@ theorem seIfStmt_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
       obtain ⟨htbSpec_in, htbSpec_mono, htbSpec_fresh, htbSpec_below,
         htbSpec_outbelow, htbSpec_outfresh, _htbSpec_validBinRep, htbSpec_sound,
         htbSpec_complete⟩ :=
-        seCmds_correct gconf p specs H_simple H_funcCall H_simple_domain hspecs_cover
+        seCmds_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
           hspecs_rets_cover vars sconf ctx tb symEnv hbelow hvalid htb_pre tbSpec htbSpec_eq
       obtain ⟨hebSpec_in, hebSpec_mono, hebSpec_fresh, hebSpec_below,
         hebSpec_outbelow, hebSpec_outfresh, _hebSpec_validBinRep, hebSpec_sound,
         hebSpec_complete⟩ :=
-        seCmds_correct gconf p specs H_simple H_funcCall H_simple_domain hspecs_cover
+        seCmds_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
           hspecs_rets_cover vars sconf ctx eb symEnv hbelow hvalid heb_pre ebSpec hebSpec_eq
       have htbSpec_sound' : ∀ env assignment, EnvMatches assignment symEnv env →
-          ∀ env', evalCmds gconf p env tb = Except.ok env' →
+          ∀ env', evalCmds gconf globals p env tb = Except.ok env' →
             ∃ assignment', agreesOnFF (symEnvVars symEnv) assignment assignment' ∧
               (∀ n, Var.ffv n ∉ specVars tbSpec → assignment'.ff n = assignment.ff n) ∧
               (∀ n, Var.boolv n ∉ specVars tbSpec → assignment'.bool n = assignment.bool n) ∧
@@ -6428,7 +6428,7 @@ theorem seIfStmt_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
           htbSpec_sound env assignment hmatch env' hc
         exact ⟨a', hff, hframeff, hframebool, heval, hmatch'⟩
       have hebSpec_sound' : ∀ env assignment, EnvMatches assignment symEnv env →
-          ∀ env', evalCmds gconf p env eb = Except.ok env' →
+          ∀ env', evalCmds gconf globals p env eb = Except.ok env' →
             ∃ assignment', agreesOnFF (symEnvVars symEnv) assignment assignment' ∧
               (∀ n, Var.ffv n ∉ specVars ebSpec → assignment'.ff n = assignment.ff n) ∧
               (∀ n, Var.boolv n ∉ specVars ebSpec → assignment'.bool n = assignment.bool n) ∧
@@ -6571,7 +6571,7 @@ theorem seIfStmt_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
         · exact Or.inr (le_trans htbSpec_mono (le_trans (le_max_left _ _) h))
       · intro env assignment hmatch env' hc
         obtain ⟨mergedSpec', hmergedSpec'_eq, assignment', aff, affframe, abframe, aeval, amatch⟩ :=
-          mergeIfBranches_sound gconf sconf specs symEnv md cond tb eb p tbSpec ebSpec hbelow
+          mergeIfBranches_sound gconf globals sconf specs symEnv md cond tb eb p tbSpec ebSpec hbelow
             htbSpec_mono hebSpec_mono htbSpec_below hebSpec_below htbSpec_outbelow
             hebSpec_outbelow hdom hshape g hg htbSpec_sound' hebSpec_sound' env assignment hmatch
             env' hc
@@ -6585,7 +6585,7 @@ theorem seIfStmt_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
         · intro n hn; exact abframe n (fun h => hn h)
       · intro env assignment hmatch assignment' hagree heval
         obtain ⟨env', hc, hmatch'⟩ :=
-          mergeIfBranches_complete gconf sconf specs symEnv md cond tb eb p tbSpec ebSpec hdom g hg
+          mergeIfBranches_complete gconf globals sconf specs symEnv md cond tb eb p tbSpec ebSpec hdom g hg
             spec hmergedSpec_eq htbSpec_complete hebSpec_complete env assignment hmatch
             assignment' hagree heval
         exact ⟨env', hc, hmatch'⟩
@@ -6610,7 +6610,7 @@ decreasing_by
        rw [← Nat.add_comm]
        exact sizeOfComs_a_lt_a_plus_b eb tb)
 
-theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
+theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c) (p : Prog c)
     (specs : List (FuncSpec c))
     (H_simple : ∀ (sconf : SymExecConfig c) (ctx : FFFormula c) (i : ComWithMD c),
       TranslatesCorrectly gconf sconf specs ctx (fun env => evalSimpleCmd gconf env i)
@@ -6621,7 +6621,7 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
       fetchFunc p fname = Except.ok (FuncWithMD.mk md func, p') →
       (match func with | Func.mk _ _ rets _ => outs.length = rets.length) →
       TranslatesCorrectly gconf sconf specs ctx
-        (fun env => evalFuncCallCmd gconf p fname args outs env)
+        (fun env => evalFuncCallCmd gconf globals p fname args outs env)
         (fun symEnv => seFuncCall gconf sconf symEnv specs fname args outs))
     (H_simple_domain : ∀ (sconf : SymExecConfig c) (symEnv : SymEnv c) (vars : VarIDSet)
         (md : CmdMD) (cmd : Com c),
@@ -6636,19 +6636,19 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
     (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (cmd : Com c) :
     TranslatesCorrectlyGiven gconf sconf specs ctx
       (fun symEnv => ∀ id, id ∈ definedVarsCom vars cmd → symEnv.contains id)
-      (fun env => evalCmd gconf p env (ComWithMD.mk md cmd))
+      (fun env => evalCmd gconf globals p env (ComWithMD.mk md cmd))
       (fun symEnv => seCmd gconf sconf symEnv specs (ComWithMD.mk md cmd)) := by
     match cmd with
     | .if_stmt cond tb eb =>
-        have heq_c : (fun env => evalCmd gconf p env (ComWithMD.mk md (Com.if_stmt cond tb eb)))
-            = (fun env => evalIfStmt gconf p env md cond tb eb) := by
+        have heq_c : (fun env => evalCmd gconf globals p env (ComWithMD.mk md (Com.if_stmt cond tb eb)))
+            = (fun env => evalIfStmt gconf globals p env md cond tb eb) := by
           funext env; simp only [evalCmd]
         have heq_s : (fun symEnv => seCmd gconf sconf symEnv specs
               (ComWithMD.mk md (Com.if_stmt cond tb eb)))
             = (fun symEnv => seIfStmt gconf sconf symEnv specs md cond tb eb) := by
           funext symEnv; simp only [seCmd]
         rw [heq_c, heq_s]
-        exact seIfStmt_correct gconf p specs H_simple H_funcCall H_simple_domain hspecs_cover
+        exact seIfStmt_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
           hspecs_rets_cover vars sconf ctx md cond tb eb
     | .loop_exp repSExp body =>
         intro symEnv hbelow hvalid hdef spec hspec_eq
@@ -6662,7 +6662,7 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
                 symEnv.contains id := hdef
             obtain ⟨hin, hmono, hfresh, hbel, houtbel, houtfresh, _hvalidBinRep, hsound,
               hcomplete⟩ :=
-              seCmd_correct gconf p specs H_simple H_funcCall H_simple_domain hspecs_cover
+              seCmd_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
                 hspecs_rets_cover vars sconf ctx md (Com.loop repVal.val body) symEnv hbelow hvalid
                 hdef' spec hspec_eq
             refine ⟨hin, hmono, hfresh, hbel, houtbel, houtfresh, _hvalidBinRep, ?_, ?_⟩
@@ -6689,7 +6689,7 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
         obtain ⟨hfirstSpec_in, hfirstSpec_mono, hfirstSpec_fresh,
           hfirstSpec_below, hfirstSpec_outbelow, hfirstSpec_outfresh, _hfirstSpec_validBinRep,
           hfirstSpec_sound, hfirstSpec_complete⟩ :=
-          seCmds_correct gconf p specs H_simple H_funcCall H_simple_domain hspecs_cover
+          seCmds_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
             hspecs_rets_cover vars { nextVarId := sconf.nextVarId } ctx body symEnv hbelow hvalid
             hbody_pre firstSpec hfirstSpec_eq
         have hfirstDom := seCmds_domain_of_defined gconf { nextVarId := sconf.nextVarId } symEnv
@@ -6707,13 +6707,13 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
         obtain ⟨hrestSpec_in, hrestSpec_mono, hrestSpec_fresh,
           hrestSpec_below, hrestSpec_outbelow, hrestSpec_outfresh, _hrestSpec_validBinRep,
           hrestSpec_sound, hrestSpec_complete⟩ :=
-          seCmd_correct gconf p specs H_simple H_funcCall H_simple_domain hspecs_cover
+          seCmd_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
             hspecs_rets_cover vars { sconf with nextVarId := firstSpec.nextVarId } ctx md
             (Com.loop rep body) firstSpec.outSymEnv hfirstSpec_outbelow
             (ValidBinRep_trivial gconf ctx firstSpec.outSymEnv) hrest_pre restSpec hrestSpec_eq
         rw [← hrestSpec_in] at hrestSpec_sound hrestSpec_complete hrestSpec_fresh hrestSpec_outfresh
         have hfirstSpec_sound' : ∀ env assignment, EnvMatches assignment firstSpec.inSymEnv env →
-            ∀ env', evalCmds gconf p env body = Except.ok env' →
+            ∀ env', evalCmds gconf globals p env body = Except.ok env' →
               ∃ assignment', agreesOnFF (symEnvVars firstSpec.inSymEnv) assignment assignment' ∧
                 (∀ n, Var.ffv n ∉ specVars firstSpec → assignment'.ff n = assignment.ff n) ∧
                 (∀ n, Var.boolv n ∉ specVars firstSpec → assignment'.bool n = assignment.bool n) ∧
@@ -6724,7 +6724,7 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
             hfirstSpec_sound env assignment hmatch env' hc
           exact ⟨a', hff, hframeff, hframebool, heval, hmatch'⟩
         have hrestSpec_sound' : ∀ env assignment, EnvMatches assignment restSpec.inSymEnv env →
-            ∀ env', evalCmd gconf p env (ComWithMD.mk md (Com.loop rep body)) = Except.ok env' →
+            ∀ env', evalCmd gconf globals p env (ComWithMD.mk md (Com.loop rep body)) = Except.ok env' →
               ∃ assignment', agreesOnFF (symEnvVars restSpec.inSymEnv) assignment assignment' ∧
                 (∀ n, Var.ffv n ∉ specVars restSpec → assignment'.ff n = assignment.ff n) ∧
                 (∀ n, Var.boolv n ∉ specVars restSpec → assignment'.bool n = assignment.bool n) ∧
@@ -6734,12 +6734,12 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
           obtain ⟨a', hff, _hbool, hframeff, hframebool, heval, hmatch'⟩ :=
             hrestSpec_sound env assignment hmatch env' hc
           exact ⟨a', hff, hframeff, hframebool, heval, hmatch'⟩
-        have hconcrete : ∀ env, evalCmd gconf p env (ComWithMD.mk md (Com.loop (rep+1) body)) =
-            (evalCmds gconf p env body).bind
-              (fun env' => evalCmd gconf p env' (ComWithMD.mk md (Com.loop rep body))) := by
+        have hconcrete : ∀ env, evalCmd gconf globals p env (ComWithMD.mk md (Com.loop (rep+1) body)) =
+            (evalCmds gconf globals p env body).bind
+              (fun env' => evalCmd gconf globals p env' (ComWithMD.mk md (Com.loop rep body))) := by
           intro env
           simp only [evalCmd, Except.bind]
-          cases evalCmds gconf p env body <;> rfl
+          cases evalCmds gconf globals p env body <;> rfl
         have hspecComposed_eq :
             seqComposition gconf sconf (ComWithMD.mk md (Com.loop (rep+1) body)) firstSpec
               restSpec = Except.ok spec := by
@@ -6750,9 +6750,9 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
           rw [← h]; exact hspec_eq
         exact seqComposition_correct gconf sconf specs ctx (ComWithMD.mk md (Com.loop (rep+1) body))
           symEnv hbelow
-          (fun env => evalCmds gconf p env body)
-          (fun env => evalCmd gconf p env (ComWithMD.mk md (Com.loop rep body)))
-          (fun env => evalCmd gconf p env (ComWithMD.mk md (Com.loop (rep+1) body)))
+          (fun env => evalCmds gconf globals p env body)
+          (fun env => evalCmd gconf globals p env (ComWithMD.mk md (Com.loop rep body)))
+          (fun env => evalCmd gconf globals p env (ComWithMD.mk md (Com.loop (rep+1) body)))
           hconcrete firstSpec hfirstSpec_in hfirstSpec_mono hfirstSpec_fresh hfirstSpec_below
           hfirstSpec_outfresh hfirstSpec_sound' hfirstSpec_complete restSpec hrestSpec_in
           hrestSpec_mono hrestSpec_fresh hrestSpec_below hrestSpec_outbelow hrestSpec_outfresh
@@ -6762,7 +6762,7 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
         obtain ⟨spec2, hspec2_eq, hin, hmono, hfresh, hbel, houtbel, houtfresh, hvalidBinRep, hsound,
           hcomplete⟩ :=
           noop_spec_correct gconf specs ctx sconf symEnv hbelow
-            (fun env => evalCmd gconf p env (ComWithMD.mk md (Com.loop 0 _body)))
+            (fun env => evalCmd gconf globals p env (ComWithMD.mk md (Com.loop 0 _body)))
             (by intro env; simp only [evalCmd]; rfl)
             (fun symEnv' => seCmd gconf sconf symEnv' specs (ComWithMD.mk md (Com.loop 0 _body)))
             (by simp only [seCmd])
@@ -6770,9 +6770,9 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
         subst hspec2
         exact ⟨hin, hmono, hfresh, hbel, houtbel, houtfresh, hvalidBinRep, hsound, hcomplete⟩
     | .func_call outs fname args =>
-        have heq_c : (fun env => evalCmd gconf p env
+        have heq_c : (fun env => evalCmd gconf globals p env
               (ComWithMD.mk md (Com.func_call outs fname args)))
-            = (fun env => evalFuncCallCmd gconf p fname args outs env) := by
+            = (fun env => evalFuncCallCmd gconf globals p fname args outs env) := by
           funext env; simp only [evalCmd, evalFuncCallCmd]; rfl
         have heq_s : (fun symEnv => seCmd gconf sconf symEnv specs
               (ComWithMD.mk md (Com.func_call outs fname args)))
@@ -6827,7 +6827,7 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
               exact H_funcCall sconf ctx fname args outs md' (Func.mk fname' params rets body) p'
                 hfetch harity symEnv hbelow hvalid spec hspec_eq
     | .assign out e =>
-        have heq_c : (fun env => evalCmd gconf p env (ComWithMD.mk md (Com.assign out e)))
+        have heq_c : (fun env => evalCmd gconf globals p env (ComWithMD.mk md (Com.assign out e)))
             = (fun env => evalSimpleCmd gconf env (ComWithMD.mk md (Com.assign out e))) := by
           funext env; simp only [evalCmd]
         have heq_s : (fun symEnv => seCmd gconf sconf symEnv specs
@@ -6839,7 +6839,7 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
         exact TranslatesCorrectlyGiven_of_TranslatesCorrectly _ _ _ _ _ _ _
           (H_simple sconf ctx (ComWithMD.mk md (Com.assign out e)))
     | .new_array out size =>
-        have heq_c : (fun env => evalCmd gconf p env (ComWithMD.mk md (Com.new_array out size)))
+        have heq_c : (fun env => evalCmd gconf globals p env (ComWithMD.mk md (Com.new_array out size)))
             = (fun env => evalSimpleCmd gconf env (ComWithMD.mk md (Com.new_array out size))) := by
           funext env; simp only [evalCmd]
         have heq_s : (fun symEnv => seCmd gconf sconf symEnv specs
@@ -6851,7 +6851,7 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
         exact TranslatesCorrectlyGiven_of_TranslatesCorrectly _ _ _ _ _ _ _
           (H_simple sconf ctx (ComWithMD.mk md (Com.new_array out size)))
     | .read_array out arr idx =>
-        have heq_c : (fun env => evalCmd gconf p env
+        have heq_c : (fun env => evalCmd gconf globals p env
               (ComWithMD.mk md (Com.read_array out arr idx)))
             = (fun env => evalSimpleCmd gconf env
               (ComWithMD.mk md (Com.read_array out arr idx))) := by
@@ -6865,7 +6865,7 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
         exact TranslatesCorrectlyGiven_of_TranslatesCorrectly _ _ _ _ _ _ _
           (H_simple sconf ctx (ComWithMD.mk md (Com.read_array out arr idx)))
     | .write_array arr idx value =>
-        have heq_c : (fun env => evalCmd gconf p env
+        have heq_c : (fun env => evalCmd gconf globals p env
               (ComWithMD.mk md (Com.write_array arr idx value)))
             = (fun env => evalSimpleCmd gconf env
               (ComWithMD.mk md (Com.write_array arr idx value))) := by
@@ -6879,7 +6879,7 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
         exact TranslatesCorrectlyGiven_of_TranslatesCorrectly _ _ _ _ _ _ _
           (H_simple sconf ctx (ComWithMD.mk md (Com.write_array arr idx value)))
     | .copy_array out arr =>
-        have heq_c : (fun env => evalCmd gconf p env (ComWithMD.mk md (Com.copy_array out arr)))
+        have heq_c : (fun env => evalCmd gconf globals p env (ComWithMD.mk md (Com.copy_array out arr)))
             = (fun env => evalSimpleCmd gconf env (ComWithMD.mk md (Com.copy_array out arr))) := by
           funext env; simp only [evalCmd]
         have heq_s : (fun symEnv => seCmd gconf sconf symEnv specs
@@ -6907,7 +6907,7 @@ decreasing_by
   · apply Prod.Lex.right
     apply loop_unfold_size'
 
-theorem seCmds_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
+theorem seCmds_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c) (p : Prog c)
     (specs : List (FuncSpec c))
     (H_simple : ∀ (sconf : SymExecConfig c) (ctx : FFFormula c) (i : ComWithMD c),
       TranslatesCorrectly gconf sconf specs ctx (fun env => evalSimpleCmd gconf env i)
@@ -6918,7 +6918,7 @@ theorem seCmds_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
       fetchFunc p fname = Except.ok (FuncWithMD.mk md func, p') →
       (match func with | Func.mk _ _ rets _ => outs.length = rets.length) →
       TranslatesCorrectly gconf sconf specs ctx
-        (fun env => evalFuncCallCmd gconf p fname args outs env)
+        (fun env => evalFuncCallCmd gconf globals p fname args outs env)
         (fun symEnv => seFuncCall gconf sconf symEnv specs fname args outs))
     (H_simple_domain : ∀ (sconf : SymExecConfig c) (symEnv : SymEnv c) (vars : VarIDSet)
         (md : CmdMD) (cmd : Com c),
@@ -6933,7 +6933,7 @@ theorem seCmds_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
     (sconf : SymExecConfig c) (ctx : FFFormula c) (cmds : List (ComWithMD c)) :
     TranslatesCorrectlyGiven gconf sconf specs ctx
       (fun symEnv => ∀ id, id ∈ definedVarsCmds vars cmds → symEnv.contains id)
-      (fun env => evalCmds gconf p env cmds)
+      (fun env => evalCmds gconf globals p env cmds)
       (fun symEnv => seCmds gconf sconf symEnv specs cmds) := by
   cases cmds with
   | nil =>
@@ -6941,7 +6941,7 @@ theorem seCmds_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
       obtain ⟨spec2, hspec2_eq, hin, hmono, hfresh, hbel, houtbel, houtfresh, hvalidBinRep, hsound,
         hcomplete⟩ :=
         noop_spec_correct gconf specs ctx sconf symEnv hbelow
-          (fun env => evalCmds gconf p env [])
+          (fun env => evalCmds gconf globals p env [])
           (by intro env; simp only [evalCmds])
           (fun symEnv' => seCmds gconf sconf symEnv' specs [])
           (by simp only [seCmds]; rfl)
@@ -6962,7 +6962,7 @@ theorem seCmds_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
         obtain ⟨hcmdSpec_in, hcmdSpec_mono, hcmdSpec_fresh, hcmdSpec_below,
           hcmdSpec_outbelow, hcmdSpec_outfresh, _hcmdSpec_validBinRep, hcmdSpec_sound,
           hcmdSpec_complete⟩ :=
-          seCmd_correct gconf p specs H_simple H_funcCall H_simple_domain hspecs_cover
+          seCmd_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
             hspecs_rets_cover vars sconf ctx md cmd' symEnv hbelow hvalid hcmd_pre cmdSpec
             hcmdSpec_eq
         have hcmdDom := seCmd_domain_of_defined gconf sconf symEnv specs H_simple_domain vars md
@@ -6982,13 +6982,13 @@ theorem seCmds_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
         obtain ⟨hcmdsSpec_in, hcmdsSpec_mono, hcmdsSpec_fresh,
           hcmdsSpec_below, hcmdsSpec_outbelow, hcmdsSpec_outfresh, _hcmdsSpec_validBinRep,
           hcmdsSpec_sound, hcmdsSpec_complete⟩ :=
-          seCmds_correct gconf p specs H_simple H_funcCall H_simple_domain hspecs_cover
+          seCmds_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
             hspecs_rets_cover vars { sconf with nextVarId := cmdSpec.nextVarId } ctx rest
             cmdSpec.outSymEnv hcmdSpec_outbelow
             (ValidBinRep_trivial gconf ctx cmdSpec.outSymEnv) hrest_pre cmdsSpec hcmdsSpec_eq
         rw [← hcmdsSpec_in] at hcmdsSpec_sound hcmdsSpec_complete hcmdsSpec_fresh hcmdsSpec_outfresh
         have hcmdSpec_sound' : ∀ env assignment, EnvMatches assignment cmdSpec.inSymEnv env →
-            ∀ env', evalCmd gconf p env (ComWithMD.mk md cmd') = Except.ok env' →
+            ∀ env', evalCmd gconf globals p env (ComWithMD.mk md cmd') = Except.ok env' →
               ∃ assignment', agreesOnFF (symEnvVars cmdSpec.inSymEnv) assignment assignment' ∧
                 (∀ n, Var.ffv n ∉ specVars cmdSpec → assignment'.ff n = assignment.ff n) ∧
                 (∀ n, Var.boolv n ∉ specVars cmdSpec → assignment'.bool n = assignment.bool n) ∧
@@ -6999,7 +6999,7 @@ theorem seCmds_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
             hcmdSpec_sound env assignment hmatch env' hc
           exact ⟨a', hff, hframeff, hframebool, heval, hmatch'⟩
         have hcmdsSpec_sound' : ∀ env assignment, EnvMatches assignment cmdsSpec.inSymEnv env →
-            ∀ env', evalCmds gconf p env rest = Except.ok env' →
+            ∀ env', evalCmds gconf globals p env rest = Except.ok env' →
               ∃ assignment', agreesOnFF (symEnvVars cmdsSpec.inSymEnv) assignment assignment' ∧
                 (∀ n, Var.ffv n ∉ specVars cmdsSpec → assignment'.ff n = assignment.ff n) ∧
                 (∀ n, Var.boolv n ∉ specVars cmdsSpec → assignment'.bool n = assignment.bool n) ∧
@@ -7009,12 +7009,12 @@ theorem seCmds_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
           obtain ⟨a', hff, _hbool, hframeff, hframebool, heval, hmatch'⟩ :=
             hcmdsSpec_sound env assignment hmatch env' hc
           exact ⟨a', hff, hframeff, hframebool, heval, hmatch'⟩
-        have hconcrete : ∀ env, evalCmds gconf p env (ComWithMD.mk md cmd' :: rest) =
-            (evalCmd gconf p env (ComWithMD.mk md cmd')).bind
-              (fun env' => evalCmds gconf p env' rest) := by
+        have hconcrete : ∀ env, evalCmds gconf globals p env (ComWithMD.mk md cmd' :: rest) =
+            (evalCmd gconf globals p env (ComWithMD.mk md cmd')).bind
+              (fun env' => evalCmds gconf globals p env' rest) := by
           intro env
           simp only [evalCmds, Except.bind]
-          cases evalCmd gconf p env (ComWithMD.mk md cmd') <;> rfl
+          cases evalCmd gconf globals p env (ComWithMD.mk md cmd') <;> rfl
         have hspecComposed_eq :
             seqComposition gconf sconf (ComWithMD.mk md cmd') cmdSpec cmdsSpec =
               Except.ok spec := by
@@ -7023,9 +7023,9 @@ theorem seCmds_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
             simp only [seCmds, hcmdSpec_eq, hcmdsSpec_eq]
           rw [← h]; exact hspec_eq
         exact seqComposition_correct gconf sconf specs ctx (ComWithMD.mk md cmd') symEnv hbelow
-          (fun env => evalCmd gconf p env (ComWithMD.mk md cmd'))
-          (fun env => evalCmds gconf p env rest)
-          (fun env => evalCmds gconf p env (ComWithMD.mk md cmd' :: rest))
+          (fun env => evalCmd gconf globals p env (ComWithMD.mk md cmd'))
+          (fun env => evalCmds gconf globals p env rest)
+          (fun env => evalCmds gconf globals p env (ComWithMD.mk md cmd' :: rest))
           hconcrete cmdSpec hcmdSpec_in hcmdSpec_mono hcmdSpec_fresh hcmdSpec_below
           hcmdSpec_outfresh hcmdSpec_sound' hcmdSpec_complete cmdsSpec hcmdsSpec_in
           hcmdsSpec_mono hcmdsSpec_fresh hcmdsSpec_below hcmdsSpec_outbelow hcmdsSpec_outfresh

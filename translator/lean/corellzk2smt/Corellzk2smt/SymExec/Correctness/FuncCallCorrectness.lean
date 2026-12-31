@@ -2204,18 +2204,18 @@ theorem mintFreshRets_outVals_vars_below {c : ZKConfig} :
 -- seFuncCall_correct
 -- ---------------------------------------------------------------------------
 
-theorem seFuncCall_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
+theorem seFuncCall_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c) (p : Prog c)
     (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c)
     (fname : FName) (args : List (SimpleExpr c)) (outs : List VarID)
     (fspec : FuncSpec c) (hspec_eq : fetchFuncSpec specs fname = Except.ok fspec)
     (hspec_retsShape : ∀ (argVals : List (Value c)), ValuesMatchParams argVals fspec.params →
       ∀ (outVals : List (Value c)),
-        evalFunCall gconf p fname argVals = Except.ok outVals →
+        evalFunCall gconf globals p fname argVals = Except.ok outVals →
         ValuesMatchParams outVals fspec.rets)
     (H_specCorrect :
       ∀ (argVals : List (Value c)), ValuesMatchParams argVals fspec.params →
         (∀ (retVals : List (Value c)),
-          evalFunCall gconf p fname argVals = Except.ok retVals →
+          evalFunCall gconf globals p fname argVals = Except.ok retVals →
           ValuesMatchParams retVals fspec.rets ∧
           ∃ (auxFF : List (FF c)) (auxBool : List Bool),
             auxFF.length = fspec.numAuxFFVars ∧ auxBool.length = fspec.numAuxBoolVars ∧
@@ -2236,9 +2236,9 @@ theorem seFuncCall_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
                  auxFF.map (fun v => MacroCallParam.const (Const.ffc v)) ++
                  auxBool.map (fun v => MacroCallParam.const (Const.boolc v))))
               (specs.map (·.f)) = Except.ok true) →
-          evalFunCall gconf p fname argVals = Except.ok retVals)) :
+          evalFunCall gconf globals p fname argVals = Except.ok retVals)) :
     TranslatesCorrectly gconf sconf specs ctx
-      (fun env => evalFuncCallCmd gconf p fname args outs env)
+      (fun env => evalFuncCallCmd gconf globals p fname args outs env)
       (fun symEnv => seFuncCall gconf sconf symEnv specs fname args outs) := by
   intro symEnv hbelow _hvalid spec hspec_witness
   have hspec_witness' := hspec_witness
@@ -2457,7 +2457,7 @@ theorem seFuncCall_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
       exact hn1
   have hsound : ∀ (env : Env c) (assignment : Assignment c),
       EnvMatches assignment symEnv env →
-      ∀ env', evalFuncCallCmd gconf p fname args outs env = Except.ok env' →
+      ∀ env', evalFuncCallCmd gconf globals p fname args outs env = Except.ok env' →
         ∃ assignment',
           agreesOnFF (symEnvVars symEnv) assignment assignment' ∧
           agreesOnBool (symEnvVars symEnv) assignment assignment' ∧
@@ -2480,7 +2480,7 @@ theorem seFuncCall_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
           ensureCorrectType_of_symValueMatchesType_symValMatches assignment sv v pm.type hp hm)
         hshape hvs_forall
       exact forall2_flip hchain
-    cases hFC : evalFunCall gconf p fname vs with
+    cases hFC : evalFunCall gconf globals p fname vs with
     | error e => rw [hFC] at hconcrete; simp at hconcrete
     | ok retVals =>
         rw [hFC] at hconcrete
@@ -2645,7 +2645,7 @@ theorem seFuncCall_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
       EnvMatches assignment symEnv env →
       ∀ assignment', agreesOnFF (symEnvVars symEnv) assignment assignment' →
         evalFormula gconf assignment' cf (specs.map (·.f)) = Except.ok true →
-        ∃ env', evalFuncCallCmd gconf p fname args outs env = Except.ok env' ∧
+        ∃ env', evalFuncCallCmd gconf globals p fname args outs env = Except.ok env' ∧
           EnvMatches assignment' outSymEnv' env' := by
     intro env assignment hmatch assignment' hagree hformula_given
     obtain ⟨vs, hvs_eq, hvs_forall⟩ :=
@@ -2730,7 +2730,7 @@ theorem seFuncCall_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
       rw [evalFormula_call_const_args_indep gconf assign assignment' fspec.f.name _
         (specs.map (·.f)) hallconst]
       exact hformula_const
-    have hFC : evalFunCall gconf p fname vs = Except.ok retVals :=
+    have hFC : evalFunCall gconf globals p fname vs = Except.ok retVals :=
       (H_specCorrect vs hvs_shape).2 retVals auxFF auxBool hretVals_shape hauxFF_len hauxBool_len
         hformula_allassign
     obtain ⟨vars_env, hSV⟩ := setVars_defined_of_length_eq_concrete outs retVals env

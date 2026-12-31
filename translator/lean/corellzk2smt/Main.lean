@@ -37,7 +37,7 @@ def prettyPrinting
      : IO Unit := do
      IO.println s!"Parsing {inFile}..."
      let initialState ← ParserM.fromFile gconf inFile
-     let (prog,_) ← StateT.run (@parseProg c []) initialState
+     let (prog,_) ← StateT.run (@parseProg c) initialState
      IO.println s!"Pretty printing the input program..."
      IO.println s!""
      printProg gconf prog outStream
@@ -48,7 +48,7 @@ def prettyPrinting
 def symExec (c : ZKConfig) (gconf : GlobalConfig c) (p : Parsed) (inFile : String) (outStream : IO.FS.Stream) : IO Unit := do
      IO.println s!"Parsing {inFile}..."
      let initialState ← ParserM.fromFile gconf inFile
-     let (prog,_) ← StateT.run (@parseProg c []) initialState
+     let (prog,_) ← StateT.run (@parseProg c) initialState
      -- removeUselessProg computes its own liveness information from scratch
      -- (it never reads pre-existing metadata), so calling addLivenessProg
      -- first would be redundant, wasted work when -ru is set.

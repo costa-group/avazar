@@ -222,11 +222,21 @@ inductive FuncWithMD (c : ZKConfig) where
 -/
 abbrev Prog (c : ZKConfig) := List (FuncWithMD c)
 
+/- Global arrays: a list of names together with their (constant) contents. They can be read and
+   copied by every function, but not modified (see `isMalformedFunc` in
+   `Language/Core/Analysis/DefinedVars.lean`).
+-/
+abbrev Globals (c : ZKConfig) := List (VarID × List (FF c))
+
+/- Whether `id` is the name of a global array -/
+def isGlobal {c : ZKConfig} (globals : Globals c) (id : VarID) : Bool :=
+  globals.any (fun g => g.1 == id)
+
 /- A program with metadata. It is the top-level element of a program, which
-   includes the whole program and the metadata of the program.
+   includes the global arrays, the functions, and the metadata of the program.
 -/
 inductive ProgWithMD (c : ZKConfig) where
-  | mk (md : ProgMD) (prog : Prog c) : ProgWithMD c
+  | mk (md : ProgMD) (globals : Globals c) (prog : Prog c) : ProgWithMD c
   deriving Repr, BEq, Inhabited
 
 /- The name of a function within a `FuncWithMD` -- a small accessor since `Func`/`FuncWithMD` are

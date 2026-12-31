@@ -35,10 +35,29 @@ def evalSimpleCmd {c : ZKConfig}
       -- filtered out non-simple commands.
       | _ => Except.error s!"evalSimpleCmd: command '{i}' is not a simple command"
 
+/- Add to `env` the global arrays whose names are in `used`. -/
+def addGlobals {c : ZKConfig} (globals : Globals c) (used : VarIDSet) (env : Env c) : Env c :=
+  match globals with
+  | [] => env
+  | g :: rest =>
+    if used.contains g.1 then
+      addGlobals rest used (setVar env g.1 (Value.array g.2.toArray))
+    else
+      addGlobals rest used env
+
+/- The environment in which the execution of a function starts, before binding its parameters:
+   the global arrays that the function uses, and 0 for all its other variables. Having the
+   global arrays there means that reading and copying them needs no special treatment. They
+   cannot be modified, because functions that try to do so are rejected (`isMalformedFunc`).
+-/
+def initEnv {c : ZKConfig} (globals : Globals c) (f : Func c) : Env c :=
+  let used := usedVariablesOfFunc f
+  addGlobals globals used (zeroInitEnv used)
+
 mutual
 
 def evalIfStmt {c : ZKConfig}
-    (gconf : GlobalConfig c)
+    (gconf : GlobalConfig c) (globals : Globals c)
     (p : Prog c)
     (env : Env c)
     (_md : CmdMD)
@@ -50,9 +69,9 @@ def evalIfStmt {c : ZKConfig}
     | Except.error err => Except.error err
     | Except.ok condVal =>
         if condVal then
-          evalCmds gconf p env tb
+          evalCmds gconf globals p env tb
         else
-          evalCmds gconf p env eb
+          evalCmds gconf globals p env eb
 termination_by (p.length, numOfLoopExpComs tb + numOfLoopExpComs eb, sizeOfComs tb + sizeOfComs eb)
 decreasing_by
     all_goals -- in all recursive calls the program remain the same
@@ -76,7 +95,7 @@ decreasing_by
         exact sizeOfComs_a_lt_a_plus_b eb tb
 
 def evalCmd {c : ZKConfig}
-    (gconf : GlobalConfig c)
+    (gconf : GlobalConfig c) (globals : Globals c)
     (p : Prog c)
     (env : Env c)
     (i : ComWithMD c)
@@ -85,26 +104,26 @@ def evalCmd {c : ZKConfig}
    | .mk md cmd =>
       match cmd with
       | Com.if_stmt cond tb eb =>
-        evalIfStmt gconf p env md cond tb eb
+        evalIfStmt gconf globals p env md cond tb eb
       | Com.loop_exp rep body =>
           match evalSimpleExprToFFValue env rep with
           | Except.error err => Except.error err
           | Except.ok repVal =>
             let loop := (ComWithMD.mk md (Com.loop repVal.val body))
-            evalCmd gconf p env loop
+            evalCmd gconf globals p env loop
       | Com.loop (rep+1) body =>
-          match evalCmds gconf p env body with -- evaluate loop body (1 iteration)
+          match evalCmds gconf globals p env body with -- evaluate loop body (1 iteration)
           | Except.error err => Except.error err
           | Except.ok env' =>
             -- evaluate the rest iterations of loop
-            evalCmd gconf p env' (ComWithMD.mk md (Com.loop rep body))
+            evalCmd gconf globals p env' (ComWithMD.mk md (Com.loop rep body))
       | Com.loop 0 _body =>
           return env
       | Com.func_call outs fname args =>
         match evalSimpleExprsToValue env args with
         | Except.error err => Except.error err
         | Except.ok argVals =>
-          match evalFunCall gconf p fname argVals with
+          match evalFunCall gconf globals p fname argVals with
           | Except.error err => Except.error err
           | Except.ok outVals =>
             match setVars env outs outVals with
@@ -142,14 +161,14 @@ decreasing_by
       grind
 
 
-def evalCmds {c : ZKConfig} (gconf : GlobalConfig c)
+def evalCmds {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c)
     (p : Prog c) (env : Env c) (cmds : List (ComWithMD c)) : Except String (Env c) :=
   match cmds with
   | [] => Except.ok env
   | cmd :: rest =>
-    match evalCmd gconf p env cmd with
+    match evalCmd gconf globals p env cmd with
     | Except.error err => Except.error err
-    | Except.ok env' => evalCmds gconf p env' rest
+    | Except.ok env' => evalCmds gconf globals p env' rest
 termination_by (p.length, numOfLoopExpComs cmds, sizeOfComs cmds)
 decreasing_by
   -- recursive call on cmd
@@ -179,7 +198,7 @@ decreasing_by
       simp only [sizeOfComs]
       grind
 
-def evalFunCall {c : ZKConfig} (gconf : GlobalConfig c)
+def evalFunCall {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c)
     (p : Prog c) (fname : FName) (args : List (Value c))
     : Except String (List (Value c)) :=
   if hasDupFuncNames p then
@@ -192,14 +211,14 @@ def evalFunCall {c : ZKConfig} (gconf : GlobalConfig c)
       | .mk _ func =>
       match func with
        | Func.mk _ params rets body =>
-         if hasDupNames (params.map (·.name)) || hasDupNames (rets.map (·.name)) then
-           Except.error s!"Function '{fname}' has a duplicate parameter name or a duplicate return name"
+         if isMalformedFunc globals func then
+           Except.error (malformedFuncMsg globals func)
          else
-           match bindInParams (zeroInitEnv (definedVarsOfFunc func)) params args with
+           match bindInParams (initEnv globals func) params args with
            | Except.error err => Except.error err
            | Except.ok vars_env =>
                let env := vars_env
-               match evalCmds gconf p' env body with
+               match evalCmds gconf globals p' env body with
               | Except.error err => Except.error err
               | Except.ok env' =>
                   match getOutParamsValues env' rets with

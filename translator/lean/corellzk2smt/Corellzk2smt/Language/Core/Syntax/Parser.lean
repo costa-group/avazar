@@ -484,17 +484,72 @@ mutual
     | _ => throw (IO.userError s!"Expected a function name after 'func', got {nameTk}")
 end
 
-partial def parseProg {c : ZKConfig}
-  (acc : List (FuncWithMD c) := []) : ParserM c (ProgWithMD c) := do
+partial def parseFunctions {c : ZKConfig}
+  (acc : List (FuncWithMD c) := []) : ParserM c (List (FuncWithMD c)) := do
   let t0 ← peekToken 0
   if t0.token == Token.eof then
-    return ProgWithMD.mk {} acc
+    return acc
   else
     let (row, col) := (t0.row, t0.col)
     let ast ← parseFunction
-    parseProg ( (FuncWithMD.mk { src_info := ⟨row, col⟩ } ast) :: acc)
+    parseFunctions ( (FuncWithMD.mk { src_info := ⟨row, col⟩ } ast) :: acc)
 
+/- The (optional) block of global arrays comes before the functions, and is of the form
 
+   globals {
+     name1 : [v1,v2,...]
+     name2 : [v1,v2,...]
+     ...
+   }
+-/
 
+/- Parses a (possibly empty) comma separated sequence of numbers, until it hits a ']' -/
+partial def parseValueSequence {c : ZKConfig} : ParserM c (List (FF c)) := do
+  let rec loop (acc : List (FF c)) : ParserM c (List (FF c)) := do
+    let tk ← advance
+    match tk.token with
+    | Token.number n =>
+      let acc' := (n.toInt! : FF c) :: acc
+      let sepTk ← advance
+      match sepTk.token with
+      | Token.symbol ',' => loop acc'
+      | Token.symbol ']' => return acc'.reverse
+      | _ => throw (IO.userError s!"Expected ',' or ']' in a global array, got {sepTk}")
+    | _ => throw (IO.userError s!"Expected a number in a global array, got {tk}")
+  let tk ← peekToken 0
+  if tk.token == Token.symbol ']' then
+    let _ ← advance
+    return []
+  else
+    loop []
+
+partial def parseGlobalsBlock {c : ZKConfig} : ParserM c (Globals c) := do
+  expectSymbol '{'
+  let rec loop (acc : Globals c) : ParserM c (Globals c) := do
+    let tk ← advance
+    match tk.token with
+    | Token.symbol '}' => return acc.reverse
+    | Token.ident name =>
+      if isGlobal acc name then
+        throw (IO.userError s!"Global array '{name}' is declared twice")
+      expectSymbol ':'
+      expectSymbol '['
+      let vals ← parseValueSequence
+      loop ((name, vals) :: acc)
+    | _ => throw (IO.userError s!"Expected a global array declaration or '}', got {tk}")
+  loop []
+
+def parseGlobals {c : ZKConfig} : ParserM c (Globals c) := do
+  let tk ← peekToken 0
+  if tk.token == Token.ident "globals" then
+    let _ ← advance -- consume 'globals' keyword
+    parseGlobalsBlock
+  else
+    return []
+
+def parseProg {c : ZKConfig} : ParserM c (ProgWithMD c) := do
+  let globals ← parseGlobals
+  let funcs ← parseFunctions
+  return ProgWithMD.mk {} globals funcs
 
 end Corellzk2smt.Language.Core.Syntax.Parser

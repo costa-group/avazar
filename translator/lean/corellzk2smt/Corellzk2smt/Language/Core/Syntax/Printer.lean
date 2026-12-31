@@ -173,11 +173,17 @@ def formatFunction {c : ZKConfig} (f : FuncWithMD c) : String :=
 instance {c : ZKConfig} : ToString (FuncWithMD c) where
   toString f := formatFunction f
 
+def formatGlobals {c : ZKConfig} (globals : Globals c) : String :=
+  let lines := globals.map (fun g =>
+    s!"  {g.1} : [{String.intercalate ", " (g.2.map (fun v => toString v.val))}]\n")
+  "globals {\n" ++ String.join lines ++ "}"
+
 def formatProg {c : ZKConfig} (p : ProgWithMD c) : String :=
   match p with
-  | .mk _ fs =>
+  | .mk _ globals fs =>
+      let globalsStrs := if globals.isEmpty then [] else [formatGlobals globals]
       let funcStrs := fs.reverse.map toString
-      String.intercalate "\n\n" funcStrs
+      String.intercalate "\n\n" (globalsStrs ++ funcStrs)
 
 -- register ToString instance for Program
 instance {c : ZKConfig} : ToString (ProgWithMD c) where
@@ -266,7 +272,10 @@ def printFunction {c : ZKConfig}
 def printProg {c : ZKConfig} (gconf : GlobalConfig c) (p : ProgWithMD c)
     (h : IO.FS.Stream) : IO Unit := do
     match p with
-    | .mk _ fs =>
+    | .mk _ globals fs =>
+      if !globals.isEmpty then
+        h.putStrLn (formatGlobals globals)
+        h.putStrLn ""
       for f in fs.reverse do
         printFunction gconf h f
         h.putStrLn ""

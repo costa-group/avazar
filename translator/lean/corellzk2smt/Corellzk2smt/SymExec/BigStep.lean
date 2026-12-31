@@ -317,7 +317,7 @@ def genCmdAnnotation {c : ZKConfig} (i : ComWithMD c) : String :=
       | .if_stmt cond _tb _eb =>
           s!"if ({genCondAnnotation cond})"
       | .loop_exp rep _body => s!"repeat_exp {rep}"
-      | .loop _rep _body => panic! "there should be no case for loop with constant repetition"
+      | .loop rep _body => s!"repeat {rep}"
       | .new_array out size => s!"array.new {size} {out}"
       | .read_array out arr idx => s!"array.read {arr}[{idx}] {out}"
       | .write_array arr idx value => s!"array.write {value} {arr}[{idx}]"
@@ -556,8 +556,8 @@ def mintFreshParam {c : ZKConfig} (nextVarId : Nat) (type : VarType)
 
 /-- `mintFreshParam`, for a whole `params` list -- threading the fresh-var counter and building
     up the entry symbolic environment (which must already have every function-local variable
-    defined, per `definedVarsOfFunc`, so that body execution's variable lookups never fail
-    structurally, mirroring `zeroInitEnv` + `bindInParams` on the concrete side). -/
+    defined, per `initSymEnv`, so that body execution's variable lookups never fail
+    structurally, mirroring `initEnv` + `bindInParams` on the concrete side). -/
 def mintFreshParams {c : ZKConfig} (nextVarId : Nat) (params : List Param) (env : SymEnv c)
     : Except String (Nat × List Var × SymEnv c) :=
   match params with
@@ -625,8 +625,11 @@ def mintFreshRetsWithEq {c : ZKConfig} (nextVarId : Nat) (bodySymEnv : SymEnv c)
       | Except.ok (nv2, vs2, binds, restf) =>
         Except.ok (nv2, vs ++ vs2, (r.name, sv) :: binds, FFFormula.and eqf restf)
 
-def symEnvToMacroVarsInfo {c : ZKConfig} (symEnv : SymEnv c) : MacroExitVarsInfo c :=
+/-- The values of the local variables (global arrays are not included) at the end of a function -/
+def symEnvToMacroVarsInfo {c : ZKConfig} (globals : Globals c) (symEnv : SymEnv c)
+    : MacroExitVarsInfo c :=
   symEnv.toList.foldl (fun acc (id, simpleSymVal) =>
+    if isGlobal globals id then acc else
     match simpleSymVal with
     | .simple v =>
       match v with
@@ -642,8 +645,25 @@ def symEnvToMacroVarsInfo {c : ZKConfig} (symEnv : SymEnv c) : MacroExitVarsInfo
   ) []
 
 
+/-- The symbolic counterpart of `addGlobals`: global arrays are arrays of constants. -/
+def addGlobalsSym {c : ZKConfig} (globals : Globals c) (used : VarIDSet) (env : SymEnv c)
+    : SymEnv c :=
+  match globals with
+  | [] => env
+  | g :: rest =>
+    if used.contains g.1 then
+      addGlobalsSym rest used (setVar env g.1 (SymValue.array (g.2.map SimpleSymVal.const).toArray))
+    else
+      addGlobalsSym rest used env
+
+/-- The symbolic counterpart of `initEnv`. -/
+def initSymEnv {c : ZKConfig} (globals : Globals c) (f : Func c) : SymEnv c :=
+  let used := usedVariablesOfFunc f
+  addGlobalsSym globals used
+    (used.foldl (fun env id => setVar env id (SymValue.simple (SimpleSymVal.const 0))) emptySymEnv)
+
 /-- Translate a function definition into a `FuncSpec`: mint fresh vars for the params (the
-    entry symbolic environment, matching concrete `zeroInitEnv`+`bindInParams`), symbolically
+    entry symbolic environment, matching concrete `initEnv`+`bindInParams`), symbolically
     execute the body, mint fresh vars (with equality constraints) for the returns, and collect
     every other variable the body's formula mentions as the macro's trailing auxiliary
     parameters -- `Var`'s `Ord` instance sorts every `.ffv` before any `.boolv`, so
@@ -652,19 +672,16 @@ def symEnvToMacroVarsInfo {c : ZKConfig} (symEnv : SymEnv c) : MacroExitVarsInfo
     for now (matching `seFuncCall_correct`'s current scope) -- `mintFreshParam`/
     `mintFreshRetWithEq` reject array params/rets outright. -/
 def seFunc {c : ZKConfig}
-  (gconf : GlobalConfig c)
+  (gconf : GlobalConfig c) (globals : Globals c)
   (specs : List (FuncSpec c))
   (f : Func c)
   : Except String (FuncSpec c) :=
   match f with
   | Func.mk name params rets body =>
-    if hasDupNames (params.map (·.name)) || hasDupNames (rets.map (·.name)) then
-      Except.error s!"Function '{name}' has a duplicate parameter name or a duplicate return name"
+    if isMalformedFunc globals f then
+      Except.error (malformedFuncMsg globals f)
     else
-      let zeroSymEnv : SymEnv c :=
-        (definedVarsOfFunc f).foldl
-          (fun env id => setVar env id (SymValue.simple (SimpleSymVal.const 0))) emptySymEnv
-      match mintFreshParams (c := c) 0 params zeroSymEnv with
+      match mintFreshParams (c := c) 0 params (initSymEnv globals f) with
       | Except.error e => Except.error e
       | Except.ok (nv1, paramVars, inSymEnv) =>
         match seCmds gconf { nextVarId := nv1 } inSymEnv specs body with
@@ -690,7 +707,7 @@ def seFunc {c : ZKConfig}
               f := { name := name,
                      params := paramVars ++ retVars ++ auxVarsList,
                      body := FFFormula.and bodySpec.f retEqFormula
-                     vars_info := symEnvToMacroVarsInfo outSymEnv
+                     vars_info := symEnvToMacroVarsInfo globals outSymEnv
               },
               nextVarId := nv2,
               params := params,
@@ -701,7 +718,7 @@ def seFunc {c : ZKConfig}
 
 
 def seExecFuncs {c : ZKConfig}
-  (gconf : GlobalConfig c)
+  (gconf : GlobalConfig c) (globals : Globals c)
   (p : List (FuncWithMD c)) : Except String (List (FuncSpec c)) :=
   let rec loop (funcs : List (FuncWithMD c)) (specs : List (FuncSpec c))
     : Except String (List (FuncSpec c)) := do
@@ -710,7 +727,7 @@ def seExecFuncs {c : ZKConfig}
     | func :: funcs' =>
         match func with
         | .mk md func =>
-          let spec ← seFunc gconf specs func
+          let spec ← seFunc gconf globals specs func
           loop funcs' (spec :: specs)
   if hasDupFuncNames p then
     Except.error "Program has two functions with the same name"
@@ -723,8 +740,8 @@ def seExecProg {c : ZKConfig}
   (mainFuncName : FName)
   : Except String (FFConstraintSystem c) := do
   match p with
-    | .mk _ funcs =>
-      let funcSpecs ← seExecFuncs gconf funcs
+    | .mk _ globals funcs =>
+      let funcSpecs ← seExecFuncs gconf globals funcs
       let macros := funcSpecs.map (fun spec => spec.f)
       return {
         macros := macros,

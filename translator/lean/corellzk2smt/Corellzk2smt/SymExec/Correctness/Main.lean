@@ -50,10 +50,10 @@ open Corellzk2smt.SymExec.Correctness.ProgCorrectness
     *different* assignments in general, not the same one, so they can't be phrased as two
     directions of one iff without either being false or reintroducing the aux-witness plumbing
     this split was meant to avoid exposing. -/
-theorem seExecProg_call_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : ProgWithMD c)
-    (funcs : Prog c) (hp : p = ProgWithMD.mk (match p with | ProgWithMD.mk pmd _ => pmd) funcs)
+theorem seExecProg_call_correct {c : ZKConfig} (gconf : GlobalConfig c)
+    (md : ProgMD) (globals : Globals c) (funcs : Prog c)
     (mainFuncName : FName) (cs : FFConstraintSystem c)
-    (hcs_eq : seExecProg gconf p mainFuncName = Except.ok cs) :
+    (hcs_eq : seExecProg gconf (ProgWithMD.mk md globals funcs) mainFuncName = Except.ok cs) :
     ∃ specs : List (FuncSpec c),
       cs = { macros := specs.map (·.f), main := mainFuncName } ∧
       (∀ spec ∈ specs, spec.f.name = spec.name) ∧
@@ -68,21 +68,20 @@ theorem seExecProg_call_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Pro
                 cs.macros = Except.ok true →
               ∃ (argVals retVals : List (Value c)),
                 ValuesMatchParams argVals fspec.params ∧ ValuesMatchParams retVals fspec.rets ∧
-                evalFunCall gconf funcs fname argVals = Except.ok retVals ∧
+                evalFunCall gconf globals funcs fname argVals = Except.ok retVals ∧
                 argVals = reconstructValues assign.ff fspec.params 0 ∧
                 retVals = reconstructValues assign.ff fspec.rets retsOffset) ∧
           (∀ (argVals retVals : List (Value c)),
               ValuesMatchParams argVals fspec.params → ValuesMatchParams retVals fspec.rets →
-              evalFunCall gconf funcs fname argVals = Except.ok retVals →
+              evalFunCall gconf globals funcs fname argVals = Except.ok retVals →
               ∃ (assign : Assignment c),
                 evalFormula gconf assign
                   (FFFormula.call fspec.f.name (fspec.f.params.map (fun v => MacroCallParam.var v)))
                   cs.macros = Except.ok true ∧
                 argVals = reconstructValues assign.ff fspec.params 0 ∧
                 retVals = reconstructValues assign.ff fspec.rets retsOffset) := by
-  rw [hp] at hcs_eq
   simp only [seExecProg] at hcs_eq
-  cases hfuncSpecs : seExecFuncs gconf funcs with
+  cases hfuncSpecs : seExecFuncs gconf globals funcs with
   | error e =>
       rw [hfuncSpecs] at hcs_eq
       simp only [Bind.bind, Except.bind] at hcs_eq
@@ -92,7 +91,7 @@ theorem seExecProg_call_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Pro
       simp only [Bind.bind, Except.bind, pure, Except.pure] at hcs_eq
       injection hcs_eq with hcs_eq
       obtain ⟨hspecs_wf, hnames_corr, _hHfc, hSpecC⟩ :=
-        seExecFuncs_correct gconf funcs specs hfuncSpecs
+        seExecFuncs_correct gconf globals funcs specs hfuncSpecs
       have hnodup : hasDupFuncNames funcs = false := by
         cases hh : hasDupFuncNames funcs with
         | true => simp [seExecFuncs, hh] at hfuncSpecs
@@ -109,10 +108,10 @@ theorem seExecProg_call_correct {c : ZKConfig} (gconf : GlobalConfig c) (p : Pro
       refine ⟨md', func', p'', fspec, retsOffset, hfetch, hspec_eq, ?_, ?_⟩
       · rw [hcs_macros]
         intro assign hLHS
-        exact seExecProg_call_sound gconf funcs fname fspec (specs.map (·.f)) retsOffset
+        exact seExecProg_call_sound gconf globals funcs fname fspec (specs.map (·.f)) retsOffset
           auxVarsList hsplit_eq hsorted hauxFF_len hauxBool_len H_specCorrect assign hLHS
       · intro argVals retVals hshape_arg hshape_ret hevalFC
-        obtain ⟨assign, hLHS, heq1, heq2⟩ := seExecProg_call_complete gconf funcs fname fspec
+        obtain ⟨assign, hLHS, heq1, heq2⟩ := seExecProg_call_complete gconf globals funcs fname fspec
           (specs.map (·.f)) retsOffset auxVarsList hsplit_eq hparams_le_rets hsorted hauxFF_len
           hauxBool_len hauxDisjoint H_specCorrect argVals hshape_arg retVals hevalFC
         exact ⟨assign, hcs_macros ▸ hLHS, heq1, heq2⟩
