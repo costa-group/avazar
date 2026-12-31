@@ -1,6 +1,10 @@
 name = "corellzk2smt"
 version = "0.1.0"
 keywords = ["math"]
+# `lake build` builds only the command line tool, it does not check the proofs. To check them:
+#   lake build Corellzk2smt
+# To clean, use `lake clean corellzk2smt`: without the name it also deletes the compiled mathlib. If
+# that happens, run `lake exe cache get` before building.
 defaultTargets = ["corellzk2smt_cli"]
 
 [leanOptions]
