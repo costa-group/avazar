@@ -1,6 +1,9 @@
 name = "corellzk2smt"
 version = "0.1.0"
 keywords = ["math"]
+# mathlib uses the module system of Lean and we do not: without this option, there is a warning for
+# every import of mathlib, repeated in all the files that depend on it (gigabytes of output)
+allowNonModules = true
 # `lake build` builds only the command line tool, it does not check the proofs. To check them:
 #   lake build Corellzk2smt
 # To clean, use `lake clean corellzk2smt`: without the name it also deletes the compiled mathlib. If
@@ -17,13 +20,13 @@ weak.linter.style.header = false
 [[require]]
 name = "mathlib"
 scope = "leanprover-community"
-rev = "v4.33.0"
+rev = "v4.37.1"
 
-# only used by the command line interface. There is no version for v4.33.0
+# only used by the command line interface. There is no version for v4.37.1
 [[require]]
 name = "Regex"
 git = "https://github.com/pandaman64/lean-regex"
-rev = "v4.32.0"
+rev = "v4.34.0-rc1"
 subDir = "regex"
 
 

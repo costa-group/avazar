@@ -92,7 +92,7 @@ private def m_isZero : FFMacro F5 := {
 example : evalFormula gconf5 assign5 (.call "isZero" [.var (.ffv 0)]) [m_isZero] =
   Except.ok false := by
     simp [evalFormula, fetchMacro, m_isZero, newAssignment, newAssignment', evalTerm, assign5]
-    grind
+    decide
 
 example : evalFormula gconf5 assign5 (.call "isZero" [.var (.ffv 2)]) [m_isZero] =
   Except.ok true := by
