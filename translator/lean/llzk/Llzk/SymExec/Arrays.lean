@@ -218,6 +218,57 @@ def seArrayWriteConstIdx {c : ZKConfig}
          s!"seArrayWriteConstIdx (row {md.src_info.row}): index {idxVal.val} out of bounds for array of size {arr.size}"
   | Except.ok _ => Except.error s!"seArrayWriteConstIdx: variable '{a}' is not an array"
 
+/- Whether two symbolic values are the same: same constant, or the same variable. The bits stored
+   with the variable are not compared, since they do not change its value. -/
+def symFFVarAgree {c : ZKConfig} (v1 v2 : SymFFVar c) : Bool :=
+  match v1, v2 with
+  | .const c1, .const c2 => c1 == c2
+  | .var x1, .var x2 => x1.var.id == x2.var.id
+  | _, _ => false
+
+/- The value to use when it is either `v1` or `v2` and they agree (`symFFVarAgree`): the bits are
+   kept only if they are the same in both. -/
+def mergeAgreeingVars {c : ZKConfig} (v1 v2 : SymFFVar c) : SymFFVar c :=
+  match v1, v2 with
+  | .var x1, .var x2 => if x1.bits == x2.bits then v1 else .var { x1 with bits := none }
+  | _, _ => v1
+
+/- The formula stating that `idx` is a position of an array of size `n`:
+
+      ((false or idx = 0) or idx = 1) ... or idx = n-1
+-/
+def indexInBounds {c : ZKConfig} (idx : FFTerm c) (n : Nat) : FFFormula c :=
+  match n with
+  | 0 => .false
+  | i + 1 => .or (indexInBounds idx i) (.eq idx (.val i))
+
+/- The elements of an array after writing `value` at position `idx`, where the first element of
+   `elems` is at position `i`, together with the new variables, the next variable, and the
+   corresponding formula. Each element gets a new variable `x`, with the formula
+
+      ite (idx = i) (x = value) (x = elem)
+
+   except when `value` and `elem` are the same, since then the element does not change. The size
+   of the formula is linear in the size of the array. It does not state that `idx` is within the
+   bounds of the array, see `indexInBounds`.
+-/
+def writeArrayElems {c : ZKConfig} (md : CmdMD) (a : VarID) (idx : FFTerm c) (value : SymFFVar c)
+  (elems : List (SymFFVar c)) (i nextId : Nat)
+  : List (SymFFVar c) × List FFVar × Nat × FFFormula c :=
+  match elems with
+  | [] => ([], [], nextId, .true)
+  | elem :: rest =>
+    if symFFVarAgree value elem then
+      let (rest', newVars, nextId', f) := writeArrayElems md a idx value rest (i + 1) nextId
+      (mergeAgreeingVars value elem :: rest', newVars, nextId', f)
+    else
+      let (rest', newVars, nextId', f) := writeArrayElems md a idx value rest (i + 1) (nextId + 1)
+      let x := FFVar.mk nextId { src_info := md.src_info, orig_name := s!"{a}_nc_write_{i}" }
+      let elemF := .ite (.eq idx (.val i))
+                        (.eq (.var x) (symVarToTerm value))
+                        (.eq (.var x) (symVarToTerm elem))
+      (.var ⟨x, none⟩ :: rest', x :: newVars, nextId', .and elemF f)
+
 def seArrayWriteNonConstIdx {c : ZKConfig}
   (cfg : SymExecConfig c) (md : CmdMD) (symEnv : SymEnv c)
   (a : VarID) (idx : SimpleExpr c) (value : SimpleExpr c)
@@ -226,54 +277,22 @@ def seArrayWriteNonConstIdx {c : ZKConfig}
   | Except.error err =>
     Except.error ("seArrayWriteNonConstIdx: failed to get array variable: " ++ err)
   | Except.ok (SymValue.ffArray arr) =>
-    let arrayElements := arr.toList
-    let arrayelementsAsTerms := arrayElements.map symVarToTerm
+    -- otherwise different positions are the same field element (only in very small fields)
+    if arr.size > c.p then
+      Except.error
+        s!"seArrayWriteNonConstIdx: array '{a}' of size {arr.size} is too large for a field of size {c.p}"
     let idxTerm ← simpleExprToTerm symEnv idx -- it is not a value
-    let valueTerm ← simpleExprToTerm symEnv value -- the value to store
-    -- create a new symbolic variables for all element of the array
-    let newFFVars := List.range arr.size
-                      |> List.map
-                            (fun i => FFVar.mk (cfg.nextId+i)
-                                               { src_info := md.src_info,
-                                                 orig_name := s!"{a}_nc_write_{i}"
-                                              })
-    let newArrayelements := newFFVars.map (fun v => SymFFVar.var ⟨v, none⟩)
-    let newArr : SymFFArray c := newArrayelements.toArray
-    let newSymEnv := setVar symEnv a (SymValue.ffArray newArr)
-    -- a list wit equalities for all elements
-    -- create a list
-    let rec loop (l: List (FFTerm c)) (i : Nat ) : List (FFTerm c) :=
-      match l with
-      | [] => []
-      | elem :: rest =>
-          if ( i == 0 ) then
-            -- this is the element to update
-            valueTerm :: rest
-          else
-            elem :: (loop rest (i - 1))
-    let indices := List.range arr.size
-    let eqPairs := indices.map
-          (fun i =>
-              let arrElemAux := loop arrayelementsAsTerms i
-              let eqConstraints := List.zip newFFVars arrElemAux
-                          |> List.map (fun (newV, oldV) =>
-                                let newTerm := FFTerm.var newV
-                                let oldTerm := oldV
-                                FFFormula.eq newTerm oldTerm)
-              let f := eqConstraints.foldl (.and) FFFormula.true
-              (i, f))
-     let f := eqPairs.reverse.foldl (fun acc (i, eqF) =>
-                let idxEq := FFFormula.eq idxTerm (.val i)
-                .ite idxEq eqF acc
-              ) FFFormula.false
-     return {
-                inSymEnv := symEnv,
-                outSymEnv := newSymEnv,
-                f := f,
-                nextId := cfg.nextId + arr.size,
-                newFFVars := newFFVars.foldl (fun acc v => acc.insert v) emptyFFVarSet
-                newBoolVars := emptyBoolVarSet
-            }
+    let valueVar ← simpleExprToSymFFVar symEnv value -- the value to store
+    let (elems, newVars, nextId, f) :=
+      writeArrayElems md a idxTerm valueVar arr.toList 0 cfg.nextId
+    return {
+              inSymEnv := symEnv,
+              outSymEnv := setVar symEnv a (SymValue.ffArray elems.toArray),
+              f := .and (indexInBounds idxTerm arr.size) f,
+              nextId := nextId,
+              newFFVars := newVars.foldl (fun acc v => acc.insert v) emptyFFVarSet
+              newBoolVars := emptyBoolVarSet
+          }
   | Except.ok _ => Except.error s!"seArrayWriteNonConstIdx: variable '{a}' is not an array"
 
 
