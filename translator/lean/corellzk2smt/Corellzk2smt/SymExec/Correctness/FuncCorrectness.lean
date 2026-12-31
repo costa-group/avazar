@@ -492,13 +492,34 @@ theorem addGlobalsSym_contains_mono {c : ZKConfig} (used : VarIDSet) :
       · exact ih _ id ((contains_insert_iff env g.1 id _).mpr (Or.inr h))
       · exact ih _ id h
 
+/-- `addGlobalsSym` adds the global arrays whose names are in `used`. -/
+theorem addGlobalsSym_contains_of_used {c : ZKConfig} (used : VarIDSet) :
+    ∀ (globals : Globals c) (env : SymEnv c) (id : VarID), isGlobal globals id = true →
+      id ∈ used → (addGlobalsSym globals used env).contains id := by
+  intro globals
+  induction globals with
+  | nil => intro env id h _; simp [isGlobal] at h
+  | cons g rest ih =>
+      intro env id h hused
+      simp only [isGlobal, List.any_cons, Bool.or_eq_true, beq_iff_eq] at h
+      simp only [addGlobalsSym]
+      rcases h with h | h
+      · subst h
+        rw [if_pos (Std.TreeSet.contains_iff_mem.mpr hused)]
+        exact addGlobalsSym_contains_mono used rest _ _
+          ((contains_insert_iff env g.1 g.1 _).mpr (Or.inl rfl))
+      · split
+        · exact ih _ id h hused
+        · exact ih _ id h hused
+
 /-- `initSymEnv` already contains every variable the function defines. Lets `seFunc_correct`
     discharge the body's domain-preservation precondition (`seCmds_domain_of_defined`'s `hpre`)
     internally, instead of needing it threaded in as an external hypothesis (`H_domain`). -/
 theorem initSymEnv_contains {c : ZKConfig} (globals : Globals c) (f : Func c) (id : VarID)
-    (hid : id ∈ definedVarsOfFunc f) : (initSymEnv globals f).contains id :=
-  addGlobalsSym_contains_mono _ globals _ id
-    (zeroSymEnv_contains _ id (definedVarsOfFunc_subset_used f id hid))
+    (hid : id ∈ definedVarsOfFunc f) : (initSymEnv globals f).contains id := by
+  rcases definedVarsOfFunc_subset_used (isGlobal globals) f id hid with h | ⟨hglob, h⟩
+  · exact addGlobalsSym_contains_mono _ globals _ id (zeroSymEnv_contains _ id h)
+  · exact addGlobalsSym_contains_of_used _ globals _ id hglob h
 
 theorem addGlobalsSym_noBits {c : ZKConfig} (used : VarIDSet) :
     ∀ (globals : Globals c) (env : SymEnv c),
@@ -3356,7 +3377,8 @@ theorem seFunc_f_params_split {c : ZKConfig} (gconf : GlobalConfig c) (globals :
                 inSymEnv.contains id := by
               intro id hid
               have hzero := initSymEnv_contains globals
-                (Func.mk name params rets body) id hid
+                (Func.mk name params rets body) id
+                (definedVarsCmds_subset_definedVarsOfFunc name params rets body id hid)
               exact mintFreshParams_contains_mono 0 params _ nv1 paramVars inSymEnv hmp id hzero
             obtain ⟨_hbs_in, hbs_mono, _hbs_fresh, _hbs_below,
               _hbs_outbelow, _hbs_outfresh, _hbs_validBinRep, _hbs_sound, _hbs_complete⟩ :=
@@ -3523,7 +3545,8 @@ theorem seFunc_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
                 inSymEnv.contains id := by
               intro id hid
               have hzero := initSymEnv_contains globals
-                (Func.mk name params rets body) id hid
+                (Func.mk name params rets body) id
+                (definedVarsCmds_subset_definedVarsOfFunc name params rets body id hid)
               exact mintFreshParams_contains_mono 0 params _ nv1 paramVars inSymEnv hmp id hzero
             obtain ⟨hbs_in, hbs_mono, hbs_fresh, hbs_below,
               hbs_outbelow, hbs_outfresh, _hbs_validBinRep, hbs_sound, hbs_complete⟩ :=

@@ -93,6 +93,10 @@ def removeUselessCmd {c : ZKConfig} (i : ComWithMD c)
     match i with
     | .mk md cmd =>
         match cmd with
+        | .assert e =>
+          -- live_in = live_out ∪ usedVars(e)
+          let liveIn := addUsedVarsSimpleExpr out e
+          some (ComWithMD.mk { md with liveness := { live_in := liveIn, live_out := out } } cmd)
         | .assign id e =>
           -- live_in = live_out \ {id} ∪ usedVars(e)
           let out' := out.erase id
@@ -194,7 +198,7 @@ def removeUselessCmd {c : ZKConfig} (i : ComWithMD c)
         | .func_call rets _ args =>
           -- live_in = (live_out \ rets) ∪ usedVars(args)
           -- Function calls are always kept, even if none of the return values
-          -- are used later: the callee may fail (out-of-bounds array
+          -- are used later: the callee may fail (assert, out-of-bounds array
           -- access, division by zero...) and removing the call would turn a
           -- failing program into a succeeding one (dropping constraints in
           -- the SMT encoding).

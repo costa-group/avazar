@@ -142,6 +142,8 @@ mutual
 
 /- A data type for command -/
 inductive Com (c : ZKConfig) where
+  -- assert statement, succeeds if e=1, otherwise fails
+  | assert (e: SimpleExpr c)
   -- assign 'e' to variable 'out'
   | assign (out: VarID) (e : Expr c)
   -- conditional statement
@@ -294,6 +296,7 @@ def sizeOfCom {c : ZKConfig} (i : ComWithMD c) : Nat :=
       1 + sizeOfComs body
     | .loop rep body =>
       1 + rep*(1+sizeOfComs body)
+    | .assert _ => 1
     | .assign _ _ => 1
     | .new_array _ _ => 1
     | .read_array _ _ _ => 1

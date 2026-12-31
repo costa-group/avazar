@@ -72,6 +72,10 @@ def addLivenessCmd {c : ZKConfig} (i : ComWithMD c) (out : VarIDSet) :=
     match i with
     | .mk md cmd =>
         match cmd with
+        | .assert e =>
+          -- live_in = live_out ∪ usedVars(e)
+          let liveIn := addUsedVarsSimpleExpr out e
+          ComWithMD.mk { md with liveness := { live_in := liveIn, live_out := out } } cmd
         | .assign id e =>
           -- live_in = live_out \ {id} ∪ usedVars(e)
           let out' := out.erase id

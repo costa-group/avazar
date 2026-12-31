@@ -348,7 +348,19 @@ mutual
       let outs ← match toTk.token with
         | Token.ident "to" =>
           let _ ← advance -- consume 'to'
-          parseIdentSeq
+          -- 'to' may have no outputs, so we must not take the beginning of the
+          -- next command (a keyword, or the variable of an assignment) as an output.
+          -- Limitation: an output variable named like a command keyword (e.g. `to if`)
+          -- is not accepted.
+          let t0 ← peekToken 0
+          let t1 ← peekToken 1
+          let cmdKeywords := ["assert", "if", "repeat", "call", "array.new",
+                              "array.read", "array.write", "array.copy"]
+          match t0.token with
+          | Token.ident v =>
+            if cmdKeywords.contains v || t1.token == Token.symbol '=' then pure []
+            else parseIdentSeq
+          | _ => pure []
         | _ => pure []
       return (Com.func_call outs fname args)
     | _ => throw <| IO.userError s!"Parser error: expected a function name after 'call' at \
@@ -414,11 +426,19 @@ mutual
     | _,_ => throw <| IO.userError s!"Parser error: expected identifiers for array variables at \
     ({outTk.col}, {outTk.row}) and ({inTk.col}, {inTk.row}), got {outTk.token} and {inTk.token}"
 
+  partial def parseAssert {c : ZKConfig}: ParserM c (Com c) := do
+    let _ ← advance -- consume 'assert' keyword. We should have seen it already.
+    let expr ← parseSimpleExpr
+    return (Com.assert expr)
+
   /-- Parse a command -/
   partial def parseCommand {c : ZKConfig}: ParserM c (Com c) := do
     let t0 ← peekToken 0
     let t1 ← peekToken 1
     match t0.token, t1.token with
+    | Token.ident "assert", _ =>
+        let ast ← parseAssert
+        return ast
     | Token.ident "if", _ =>
         let ast ← parseIf
         return ast

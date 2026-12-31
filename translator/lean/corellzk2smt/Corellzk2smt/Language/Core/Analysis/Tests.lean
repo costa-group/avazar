@@ -41,6 +41,7 @@ private def funcMD {c : ZKConfig} (f : FuncWithMD c) : FuncMD :=
     in what order and nesting -- without hand-reproducing the exact liveness
     metadata the analysis computes for every surviving node. -/
 inductive BareCom (c : ZKConfig) where
+  | assert (e : SimpleExpr c)
   | assign (out : VarID) (e : Expr c)
   | if_stmt (cond : Cond c) (tb eb : List (BareCom c))
   | loop_exp (rep : SimpleExpr c) (body : List (BareCom c))
@@ -58,6 +59,7 @@ private def bareOf {c : ZKConfig} (i : ComWithMD c) : BareCom c :=
   match i with
   | .mk _ cmd =>
     match cmd with
+    | .assert e => .assert e
     | .assign out e => .assign out e
     | .if_stmt cond tb eb => .if_stmt cond (bareOfList tb) (bareOfList eb)
     | .loop_exp rep body => .loop_exp rep (bareOfList body)

@@ -130,6 +130,7 @@ theorem sizeOfCom_pos {c : ZKConfig} (cmd : ComWithMD c) :
     | .if_stmt _ tb eb => simp only [sizeOfCom]; grind
     | .loop_exp _ body => simp only [sizeOfCom]; grind
     | .loop rep body => simp only [sizeOfCom]; grind
+    | .assert _ => simp only [sizeOfCom]; grind
     | .assign _ _ => simp only [sizeOfCom]; grind
     | .new_array _ _ => simp only [sizeOfCom]; grind
     | .read_array _ _ _ => simp only [sizeOfCom]; grind

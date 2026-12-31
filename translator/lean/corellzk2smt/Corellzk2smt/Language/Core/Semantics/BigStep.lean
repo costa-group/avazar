@@ -26,6 +26,7 @@ def evalSimpleCmd {c : ZKConfig}
   match i with
    | .mk md cmd =>
       match cmd with
+      | Com.assert e => evalAssert md gconf env e
       | Com.assign id e => evalAssign md gconf env id e
       | Com.new_array id size => evalNewArray md gconf env id size
       | Com.read_array out a index => evalReadArray md gconf env out a index
@@ -46,13 +47,13 @@ def addGlobals {c : ZKConfig} (globals : Globals c) (used : VarIDSet) (env : Env
       addGlobals rest used env
 
 /- The environment in which the execution of a function starts, before binding its parameters:
-   the global arrays that the function uses, and 0 for all its other variables. Having the
+   the global arrays that appear in its body, and 0 for all the variables it uses. Having the
    global arrays there means that reading and copying them needs no special treatment. They
    cannot be modified, because functions that try to do so are rejected (`isMalformedFunc`).
 -/
 def initEnv {c : ZKConfig} (globals : Globals c) (f : Func c) : Env c :=
-  let used := usedVariablesOfFunc f
-  addGlobals globals used (zeroInitEnv used)
+  addGlobals globals (namesInBodyOfFunc f)
+    (zeroInitEnv (usedVariablesOfFunc (isGlobal globals) f))
 
 mutual
 

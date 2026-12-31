@@ -182,4 +182,23 @@ def seEvalAssignment {c : ZKConfig}
   | Except.error _ =>
     seEvalAssignmentNonConst md gconf sconf symEnv specs id e
 
+/- Symbolic execution of `assert e`: the value of `e` must be 1, the environment does not
+   change. -/
+def seAssert {c : ZKConfig}
+    (_md : CmdMD)
+    (_gconf : GlobalConfig c)
+    (sconf : SymExecConfig c)
+    (symEnv : SymEnv c)
+    (_specs : List (FuncSpec c))
+    (e : SimpleExpr c)
+    : Except String (CmdsSpec c) :=
+  match resolveSimpleExpr symEnv e with
+  | Except.error msg => Except.error msg
+  | Except.ok val =>
+    Except.ok { inSymEnv := symEnv,
+                outSymEnv := symEnv,
+                f := FFFormula.eq (simpleSymValToTerm val) (FFTerm.val 1),
+                nextVarId := sconf.nextVarId
+    }
+
 end Corellzk2smt.SymExec.BigStep

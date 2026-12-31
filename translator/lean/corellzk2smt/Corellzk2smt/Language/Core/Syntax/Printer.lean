@@ -113,6 +113,7 @@ def formatCom {c : ZKConfig} (i : ComWithMD c) (level : Nat := 0) (sp : String :
   match i with
   | .mk _ info =>
       match info with
+      | .assert e => s!"assert {e}"
       | .assign out e => s!"{out} := {e}"
       | .if_stmt cond tb eb =>
           let tbStr := formatCmds tb (level + 1)
@@ -198,6 +199,7 @@ def printCom {c : ZKConfig} (gconf : GlobalConfig c)
   match i with
   | .mk _md info =>
       match info with
+      | .assert e => h.putStr s!"assert {e}"
       | .assign out e => h.putStr s!"{out} = {e}"
       | .if_stmt cond tb eb =>
           h.putStr s!"if ({cond})"

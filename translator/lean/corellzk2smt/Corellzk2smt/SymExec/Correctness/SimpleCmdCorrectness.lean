@@ -84,6 +84,16 @@ theorem H_simple_holds {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (Fu
           funext symEnv; simp only [seSimpleCmd]
         rw [heq_c, heq_s]
         exact seWriteArray_correct gconf specs sconf ctx md a index value
+    | .assert e =>
+        have heq_c : (fun env => evalSimpleCmd gconf env (ComWithMD.mk md (Com.assert e)))
+            = (fun env => evalAssert md gconf env e) := by
+          funext env; simp only [evalSimpleCmd]
+        have heq_s : (fun symEnv => seSimpleCmd gconf sconf symEnv specs
+              (ComWithMD.mk md (Com.assert e)))
+            = (fun symEnv => seAssert md gconf sconf symEnv specs e) := by
+          funext symEnv; simp only [seSimpleCmd]
+        rw [heq_c, heq_s]
+        exact seAssert_correct gconf specs sconf ctx md e
     | .copy_array out a =>
         have heq_c : (fun env => evalSimpleCmd gconf env (ComWithMD.mk md (Com.copy_array out a)))
             = (fun env => evalCopyArray md gconf env out a) := by
@@ -685,6 +695,15 @@ theorem H_simple_domain_holds {c : ZKConfig} (gconf : GlobalConfig c) (specs : L
                                 · simp [Ne.symm heqid]
                       · simp [Corellzk2smt.SymExec.Basic.getVar, ← Std.TreeMap.get?_eq_getElem?,
                           hg, dif_neg h] at hconst
+  | .assert e =>
+      simp only [seSimpleCmd, seAssert] at heq
+      cases hr : resolveSimpleExpr symEnv e with
+      | error msg => simp [hr] at heq
+      | ok sv =>
+          simp only [hr] at heq
+          injection heq with heq
+          subst heq
+          exact fun _ => Iff.rfl
   | .copy_array out a =>
       simp only [seSimpleCmd] at heq
       cases hg : symEnv.get? a with
@@ -1128,6 +1147,15 @@ theorem H_simple_names_below_holds {c : ZKConfig} (gconf : GlobalConfig c)
                                   trivial
                         · simp [Corellzk2smt.SymExec.Basic.getVar,
                             ← Std.TreeMap.get?_eq_getElem?, hg, dif_neg h] at hconst
+    | .assert e =>
+        simp only [seSimpleCmd, seAssert] at heq
+        cases hr : resolveSimpleExpr symEnv e with
+        | error msg => simp [hr] at heq
+        | ok sv =>
+            simp only [hr] at heq
+            injection heq with heq
+            subst heq
+            simp [FormulaNamesBelow, TermNamesBelow, simpleSymValToTerm_names_below]
     | .copy_array out a =>
         simp only [seSimpleCmd] at heq
         cases hg : symEnv.get? a with

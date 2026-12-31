@@ -30,6 +30,7 @@ def seSimpleCmd {c : ZKConfig}
   match i with
    | .mk md cmd =>
       match cmd with
+      | Com.assert e => seAssert md gconf sconf symEnv specs e
       | Com.assign id e => seEvalAssignment md gconf sconf symEnv specs id e
       | Com.new_array id size => seNewArray md gconf sconf symEnv specs id size
       | Com.read_array out a index => seReadArray md gconf sconf symEnv specs out a index
@@ -411,6 +412,7 @@ def genCmdMetaData {c : ZKConfig} (i : ComWithMD c) : String :=
   match i with
   | .mk _ info =>
       match info with
+      | .assert e => s!"assert {e}"
       | .assign out e => s!"{out} := {genExprAnnotation e}"
       | .if_stmt cond _tb _eb =>
           s!"if ({genCondAnnotation cond})"
@@ -792,9 +794,8 @@ def addGlobalsSym {c : ZKConfig} (globals : Globals c) (used : VarIDSet) (env : 
 
 /-- The symbolic counterpart of `initEnv`. -/
 def initSymEnv {c : ZKConfig} (globals : Globals c) (f : Func c) : SymEnv c :=
-  let used := usedVariablesOfFunc f
-  addGlobalsSym globals used
-    (used.foldl (fun env id => setVar env id (SymValue.simple (SimpleSymVal.const 0))) emptySymEnv)
+  addGlobalsSym globals (namesInBodyOfFunc f)
+    ((usedVariablesOfFunc (isGlobal globals) f).foldl (fun env id => setVar env id (SymValue.simple (SimpleSymVal.const 0))) emptySymEnv)
 
 /-- Translate a function definition into a `FuncSpec`: mint fresh vars for the params (the
     entry symbolic environment, matching concrete `initEnv`+`bindInParams`), symbolically

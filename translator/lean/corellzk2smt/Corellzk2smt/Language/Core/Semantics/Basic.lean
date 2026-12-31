@@ -1,6 +1,7 @@
 import Corellzk2smt.Basic
 import Corellzk2smt.Config
 import Corellzk2smt.Language.Core.Syntax.AST
+import Corellzk2smt.Language.Core.Syntax.Printer
 import Std.Data.TreeMap.Basic
 
 import Mathlib.Tactic.NormNum.LegendreSymbol -- needed for div in FF to compile
@@ -377,6 +378,20 @@ def evalCond {c : ZKConfig}
    after executing the command. They can fail if there are errors, like variable not
    found, index out of bounds, etc.
 -/
+
+/- assert e: succeeds if e is 1, without changing the environment, and fails otherwise -/
+def evalAssert {c : ZKConfig}
+  (_md : CmdMD)
+  (_gconf : GlobalConfig c)
+  (env : Env c)
+  (e : SimpleExpr c) : Except String (Env c) :=
+  match evalSimpleExprToFFValue env e with
+  | Except.error err => Except.error err
+  | Except.ok val =>
+    if val = 1 then
+      Except.ok env
+    else
+      Except.error s!"Assertion failed: {e} != 1"
 
 /- id := e -/
 def evalAssign {c : ZKConfig}

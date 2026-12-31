@@ -1158,4 +1158,56 @@ theorem seEvalAssignment_correct {c : ZKConfig} (gconf : GlobalConfig c)
       exact seEvalAssignmentNonConst_correct gconf specs sconf ctx md id e symEnv hbelow hvalid
         spec hspec_eq
 
+/-- `seAssert` correctly translates `evalAssert`: the formula holds iff the value is 1. -/
+theorem seAssert_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
+    (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (e : SimpleExpr c) :
+    TranslatesCorrectly gconf sconf specs ctx
+      (fun env => evalAssert md gconf env e)
+      (fun symEnv => seAssert md gconf sconf symEnv specs e) := by
+  intro symEnv hbelow _hvalid spec hspec_eq
+  cases hr : resolveSimpleExpr symEnv e with
+  | error msg => simp [seAssert, hr] at hspec_eq
+  | ok sv =>
+      simp only [seAssert, hr] at hspec_eq
+      injection hspec_eq with hspec_eq
+      subst hspec_eq
+      have hvars : ∀ v, v ∈ ffVarsOfFormula (FFFormula.eq (simpleSymValToTerm sv) (FFTerm.val 1)) ∪
+          bVarsOfFormula (FFFormula.eq (simpleSymValToTerm sv) (FFTerm.val 1)) →
+          v ∈ symEnvVars symEnv := by
+        intro v hv
+        simp only [ffVarsOfFormula, bVarsOfFormula, ffVarsOfTerm_simpleSymValToTerm,
+          bVarsOfTerm_simpleSymValToTerm, ffVarsOfTerm, bVarsOfTerm] at hv
+        rcases Std.TreeSet.mem_union_iff.mp hv with h | h <;>
+          rcases Std.TreeSet.mem_union_iff.mp h with h | h
+        · exact Lemmas.resolveSimpleExpr_vars_subset symEnv e sv hr v
+            (simpleValOwnVars_subset_simpleValVars sv v h)
+        all_goals exact absurd h Std.TreeSet.not_mem_emptyc
+      -- the value of the formula, in terms of the value of `e`
+      have hval : ∀ (a : Assignment c) (v : FF c), simpleValMatches a sv v →
+          evalFormula gconf a (FFFormula.eq (simpleSymValToTerm sv) (FFTerm.val 1))
+            (macrosOf specs) = Except.ok (v == 1) := by
+        intro a v hm
+        simp only [evalFormula, evalTerm_simpleSymValToTerm gconf a sv v _ hm, evalTerm]
+      refine ⟨rfl, le_refl _, fun v hv => Or.inl (hvars v hv), fun v hv => hbelow v (hvars v hv),
+        hbelow, fun v hv => Or.inl hv, ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+      · intro env assignment hmatch env' hc
+        obtain ⟨v, hv, hm⟩ := resolveSimpleExpr_correct symEnv e env assignment sv hmatch hr
+        simp only [evalAssert, hv] at hc
+        by_cases h1 : v = 1
+        · rw [if_pos h1] at hc
+          injection hc with hc
+          refine ⟨assignment, (fun n _ => rfl), (fun n _ => rfl), (fun n _ => rfl),
+            (fun n _ => rfl), ?_, ?_⟩
+          · rw [hval assignment v hm, h1]; simp
+          · rw [← hc]; exact hmatch
+        · rw [if_neg h1] at hc
+          exact absurd hc (by simp)
+      · intro env assignment hmatch assignment' hagree heval_f
+        have hmatch' := EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env hagree
+          hmatch
+        obtain ⟨v, hv, hm⟩ := resolveSimpleExpr_correct symEnv e env assignment' sv hmatch' hr
+        rw [hval assignment' v hm] at heval_f
+        have h1 : v = 1 := by simpa using heval_f
+        exact ⟨env, by simp only [evalAssert, hv, if_pos h1], hmatch'⟩
+
 end Corellzk2smt.SymExec.Correctness.AssignmentCorrectness

@@ -8,6 +8,7 @@ import Corellzk2smt.FFConstraints.Satisfiability
 import Corellzk2smt.FFConstraints.Lemmas
 import Corellzk2smt.Language.Core.Analysis.DefinedVars
 import Corellzk2smt.Language.Core.Syntax.Lemmas
+import Corellzk2smt.SymExec.Correctness.UsedVarsLemmas
 import Corellzk2smt.SymExec.Correctness.BinaryExpansionCorrectness
 
 /-
@@ -67,6 +68,7 @@ open Corellzk2smt.FFConstraints.Basic
 open Corellzk2smt.FFConstraints.Satisfiability
 open Corellzk2smt.FFConstraints.Lemmas
 open Corellzk2smt.Language.Core.Analysis.DefinedVars
+open Corellzk2smt.SymExec.Correctness.UsedVarsLemmas
 open Corellzk2smt.SymExec.Correctness.BinaryExpansionCorrectness
 
 -- ---------------------------------------------------------------------------
@@ -5412,6 +5414,12 @@ theorem seCmd_domain_of_defined {c : ZKConfig} (gconf : GlobalConfig c) (sconf :
         simp only [seCmd]
       rw [h] at heq
       exact H_simple_domain sconf symEnv vars md (Com.write_array arr idx value) hpre spec heq
+  | .assert e, hpre =>
+      have h : seCmd gconf sconf symEnv specs (ComWithMD.mk md (Com.assert e)) =
+          seSimpleCmd gconf sconf symEnv specs (ComWithMD.mk md (Com.assert e)) := by
+        simp only [seCmd]
+      rw [h] at heq
+      exact H_simple_domain sconf symEnv vars md (Com.assert e) hpre spec heq
   | .copy_array out arr, hpre =>
       have h : seCmd gconf sconf symEnv specs (ComWithMD.mk md (Com.copy_array out arr)) =
           seSimpleCmd gconf sconf symEnv specs (ComWithMD.mk md (Com.copy_array out arr)) := by
@@ -6147,6 +6155,13 @@ theorem seCmd_names_below {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
         rw [h] at hspec_eq
         exact H_simple_names_below sconf symEnv (ComWithMD.mk md (Com.write_array a index value))
           spec hspec_eq
+    | .assert e =>
+        have h : seCmd gconf sconf symEnv specs (ComWithMD.mk md (Com.assert e)) =
+            seSimpleCmd gconf sconf symEnv specs (ComWithMD.mk md (Com.assert e)) := by
+          simp only [seCmd]
+        rw [h] at hspec_eq
+        exact H_simple_names_below sconf symEnv (ComWithMD.mk md (Com.assert e)) spec
+          hspec_eq
     | .copy_array out a =>
         have h : seCmd gconf sconf symEnv specs (ComWithMD.mk md (Com.copy_array out a)) =
             seSimpleCmd gconf sconf symEnv specs (ComWithMD.mk md (Com.copy_array out a)) := by
@@ -7014,6 +7029,18 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals
         rw [heq_c, heq_s]
         exact TranslatesCorrectlyGiven_of_TranslatesCorrectly _ _ _ _ _ _ _
           (H_simple sconf ctx (ComWithMD.mk md (Com.write_array arr idx value)))
+    | .assert e =>
+        have heq_c : (fun env => evalCmd gconf globals p env (ComWithMD.mk md (Com.assert e)))
+            = (fun env => evalSimpleCmd gconf env (ComWithMD.mk md (Com.assert e))) := by
+          funext env; simp only [evalCmd]
+        have heq_s : (fun symEnv => seCmd gconf sconf symEnv specs
+              (ComWithMD.mk md (Com.assert e)))
+            = (fun symEnv => seSimpleCmd gconf sconf symEnv specs
+              (ComWithMD.mk md (Com.assert e))) := by
+          funext symEnv; simp only [seCmd]
+        rw [heq_c, heq_s]
+        exact TranslatesCorrectlyGiven_of_TranslatesCorrectly _ _ _ _ _ _ _
+          (H_simple sconf ctx (ComWithMD.mk md (Com.assert e)))
     | .copy_array out arr =>
         have heq_c : (fun env => evalCmd gconf globals p env (ComWithMD.mk md (Com.copy_array out arr)))
             = (fun env => evalSimpleCmd gconf env (ComWithMD.mk md (Com.copy_array out arr))) := by
