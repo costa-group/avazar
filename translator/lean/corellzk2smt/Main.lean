@@ -58,8 +58,14 @@ def buildGlobalConfig (c : ZKConfig) (_p : Parsed) : IO (GlobalConfig c) := do
         throw <| IO.userError s!"Invalid regular expression for out_var_crit: {e}"
     else
       pure (fun _ => true)
+  let boolScm ←
+    match _p.flag! "boolean_scheme" |>.as! String with
+      | "range" => pure BoolFFVarScm.range
+      | "mul" => pure BoolFFVarScm.mul
+      | scm => throw <| IO.userError s!"Unsupported boolean encoding scheme: {scm}"
   pure { gconf with
     prog_printer.show_liveness := _p.hasFlag "showliveness",
+    sym_exec.boolFFVarScm := boolScm,
     out_var_crit := outVarCrit }
 
 /- Pretty printing of a given program -/
