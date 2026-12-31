@@ -612,7 +612,7 @@ def seCmd {c : ZKConfig}
           seFuncCall cfg globals md symEnv specs p fname args outs
 termination_by (numOfLoopExpCom i, sizeOfCom i)
 decreasing_by
-    -- recursive call with then-branch
+    -- recursive call with then-branch, when the condition is not known
     · have h1 : numOfLoopExpComs tb ≤ numOfLoopExpComs tb + numOfLoopExpComs eb := by grind
       rcases Nat.lt_or_eq_of_le h1 with h_less | h_equal
       · apply Prod.Lex.left
@@ -623,7 +623,29 @@ decreasing_by
         apply Prod.Lex.right
         simp only [sizeOfCom]
         grind
-    -- recursive call with else-branch
+    -- recursive call with else-branch, when the condition is not known
+    · have h1 : numOfLoopExpComs eb ≤ numOfLoopExpComs tb + numOfLoopExpComs eb := by grind
+      rcases Nat.lt_or_eq_of_le h1 with h_less | h_equal
+      · apply Prod.Lex.left
+        simp only [numOfLoopExpCom]
+        exact h_less
+      · simp only [numOfLoopExpCom]
+        rw [← h_equal]
+        apply Prod.Lex.right
+        simp only [sizeOfCom]
+        grind
+    -- recursive call with then-branch, when the condition is known
+    · have h1 : numOfLoopExpComs tb ≤ numOfLoopExpComs tb + numOfLoopExpComs eb := by grind
+      rcases Nat.lt_or_eq_of_le h1 with h_less | h_equal
+      · apply Prod.Lex.left
+        simp only [numOfLoopExpCom]
+        exact h_less
+      · simp only [numOfLoopExpCom]
+        rw [← h_equal]
+        apply Prod.Lex.right
+        simp only [sizeOfCom]
+        grind
+    -- recursive call with else-branch, when the condition is known
     · have h1 : numOfLoopExpComs eb ≤ numOfLoopExpComs tb + numOfLoopExpComs eb := by grind
       rcases Nat.lt_or_eq_of_le h1 with h_less | h_equal
       · apply Prod.Lex.left

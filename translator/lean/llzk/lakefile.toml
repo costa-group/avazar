@@ -1,6 +1,9 @@
 name = "llzk"
 version = "0.1.0"
 keywords = ["math"]
+# mathlib uses the module system of Lean and we do not: without this option, there is a warning for
+# every import of mathlib, repeated in all the files that depend on it (gigabytes of output)
+allowNonModules = true
 defaultTargets = ["llzk_cli"]
 
 [leanOptions]
@@ -12,17 +15,15 @@ maxSynthPendingDepth = 3
 [[require]]
 name = "mathlib"
 scope = "leanprover-community"
-rev = "v4.28.0"
+rev = "v4.37.1"
 
-[[require]]
-name = "Cli"
-git = "https://github.com/mhuisi/lean4-cli"
-rev = "main"
+# Cli is not here because it comes with mathlib, in the right version
 
+# there is no version for v4.37.1
 [[require]]
 name = "Regex"
 git = "https://github.com/pandaman64/lean-regex"
-rev = "v4.28.0"
+rev = "v4.34.0-rc1"
 subDir = "regex"
 
 [[lean_lib]]
