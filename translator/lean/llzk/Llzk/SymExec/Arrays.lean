@@ -186,8 +186,10 @@ def seArrayRead {c : ZKConfig}
   (cfg : SymExecConfig c) (globals : GlobalEnv c)
   (md : CmdMD) (symEnv : SymEnv c)
   (out : VarID) (a : VarID) (idx : SimpleExpr c) :=
-  match seArrayReadLocal cfg globals md symEnv out a idx with
-  | Except.ok spec => Except.ok spec
+  -- The global array is used only when `a` is not a local variable. Any other error of the
+  -- local read (not an array, index out of bounds) must not fall back to the global one.
+  match getVar symEnv a with
+  | Except.ok _ => seArrayReadLocal cfg globals md symEnv out a idx
   | Except.error _ => seArrayReadGlobal cfg globals md symEnv out a idx
 
 
@@ -333,8 +335,9 @@ def seArrayCopy {c : ZKConfig}
   (globals : GlobalEnv c)
   (_md : CmdMD) (symEnv : SymEnv c) (out : VarID) (a : VarID)
   : Except String (CmdsSpec c) := do
-  match seArrayCopyLocal cfg globals _md symEnv out a with
-  | Except.ok spec => Except.ok spec
+  -- As in `seArrayRead`: the global array is used only when `a` is not a local variable
+  match getVar symEnv a with
+  | Except.ok _ => seArrayCopyLocal cfg globals _md symEnv out a
   | Except.error _ => seArrayCopyGlobal cfg globals _md symEnv out a
 
 end Llzk.SymExec.SymInstr
