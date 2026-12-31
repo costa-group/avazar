@@ -2,7 +2,9 @@ import Corellzk2smt.Language.Core.Syntax.Printer
 import Corellzk2smt.Language.Core.Syntax.Parser
 import Corellzk2smt.Basic
 import Corellzk2smt.Config
+import Corellzk2smt.Language.Core.Analysis.Liveness
 import Corellzk2smt.Language.Core.Analysis.Useless_commands
+import Corellzk2smt.Language.Core.Analysis.Useless_commands_2iter
 import Corellzk2smt.FFConstraints.SMT
 import Corellzk2smt.FFConstraints.Stats
 import Corellzk2smt.SymExec.BigStep
@@ -11,6 +13,7 @@ import Regex
 
 open Corellzk2smt.Language.Core.Syntax.Printer
 open Corellzk2smt.Language.Core.Syntax.Parser
+open Corellzk2smt.Language.Core.Analysis.Liveness (addLivenessProg)
 open Corellzk2smt.Language.Core.Analysis.Useless_commands
 open Corellzk2smt.Config
 open Corellzk2smt.FFConstraints.SMT
@@ -18,6 +21,12 @@ open Corellzk2smt.FFConstraints.Stats
 open Corellzk2smt.SymExec.BigStep
 
 open Cli
+
+/-- Experimental "2 iterations" variant of `removeUselessProg`, used only by
+    the `-ru2i`/`--removeuseless2iter` flag to compare against the checked
+    fixpoint in `removeUselessProg`. -/
+def removeUselessProg2iter :=
+  @Corellzk2smt.Language.Core.Analysis.Useless_commands_2iter.removeUselessProg
 
 /- Build the ZKConfig depending on the choosen prime -/
 def buildZKConfig (p : Parsed) : IO ZKConfig := do
@@ -51,20 +60,34 @@ def prettyPrinting
      IO.println s!"Parsing {inFile}..."
      let initialState ← ParserM.fromFile gconf inFile
      let (prog,_) ← StateT.run (@parseProg c) initialState
+     -- removeUselessProg computes its own liveness information from scratch
+     -- (it never reads pre-existing metadata), so calling addLivenessProg
+     -- first would be redundant, wasted work when -ru is set.
+     let progToPrint ←
+       if _p.hasFlag "removeuseless2iter" then
+         IO.println s!"Removing useless commands (experimental 2-iterations variant)..."
+         pure (removeUselessProg2iter prog)
+       else if _p.hasFlag "removeuseless" then
+         IO.println s!"Removing useless commands..."
+         pure (removeUselessProg prog)
+       else
+         IO.println s!"Adding liveness information..."
+         pure (addLivenessProg prog)
      IO.println s!"Pretty printing the input program..."
      IO.println s!""
-     printProg gconf prog outStream
+     printProg gconf progToPrint outStream
      outStream.flush
 
 
 /- Symbolic execution -/
 def symExec (c : ZKConfig) (gconf : GlobalConfig c) (p : Parsed) (inFile : String) (outStream : IO.FS.Stream) : IO Unit := do
+     if p.hasFlag "removeuseless2iter" then
+       throw <| IO.userError "-ru2i is only supported with -pp, use -ru for symbolic execution"
      IO.println s!"Parsing {inFile}..."
      let initialState ← ParserM.fromFile gconf inFile
      let (prog,_) ← StateT.run (@parseProg c) initialState
-     -- removeUselessProg computes its own liveness information from scratch
-     -- (it never reads pre-existing metadata), so calling addLivenessProg
-     -- first would be redundant, wasted work when -ru is set.
+     -- symbolic execution does not use liveness information, so there is no need to
+     -- compute it when -ru is not set.
      let progToExec ←
        if p.hasFlag "removeuseless" then
          IO.println s!"Removing useless commands..."
@@ -136,6 +159,10 @@ def corellzk2smtCli : Cmd := `[Cli|
   corellzk2smtCli VIA corellzk2smtRunner; ["0.0.1"]
   "Translator for Core Llzk programs."
   FLAGS:
+    sl, showliveness;        "With -pp: show liveness information for each command."
+    ru, removeuseless;       "Remove useless commands from the program."
+    ru2i, removeuseless2iter; "Experimental: remove useless commands using a hard-coded \
+    2-iterations loop boundary instead of the checked fixpoint (pretty-print only)."
     pp, prettyprint;         "Parse and pretty print the input program."
     se, symbolicexec;        "Perform symbolic execution of the input program."
     zk, zkconfig : String;   "The ZKConfig to use for symbolic execution (f11,g64). Default is f11."
