@@ -3194,7 +3194,7 @@ theorem seFunc_eq_shape {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globa
     | ok result =>
         obtain ⟨nv1, paramVars, inSymEnv⟩ := result
         simp only [hmp] at h
-        cases hbs : seCmds gconf { nextVarId := nv1 } inSymEnv specs body with
+        cases hbs : seCmds gconf { nextVarId := nv1, globals := globals } inSymEnv specs body with
         | error e => simp [hbs] at h
         | ok bodySpec =>
             simp only [hbs] at h
@@ -3239,7 +3239,7 @@ theorem seFunc_f_params_split_basic {c : ZKConfig} (gconf : GlobalConfig c) (glo
     | ok result =>
         obtain ⟨nv1, paramVars, inSymEnv⟩ := result
         simp only [hmp] at h
-        cases hbs : seCmds gconf { nextVarId := nv1 } inSymEnv specs body with
+        cases hbs : seCmds gconf { nextVarId := nv1, globals := globals } inSymEnv specs body with
         | error e => simp [hbs] at h
         | ok bodySpec =>
             simp only [hbs] at h
@@ -3337,7 +3337,7 @@ theorem seFunc_f_params_split {c : ZKConfig} (gconf : GlobalConfig c) (globals :
       | ok result =>
         obtain ⟨nv1, paramVars, inSymEnv⟩ := result
         simp only [hmp] at hseFunc_eq
-        cases hbs : seCmds gconf { nextVarId := nv1 } inSymEnv specs body with
+        cases hbs : seCmds gconf { nextVarId := nv1, globals := globals } inSymEnv specs body with
         | error e => simp [hbs] at hseFunc_eq
         | ok bodySpec =>
           simp only [hbs] at hseFunc_eq
@@ -3362,7 +3362,7 @@ theorem seFunc_f_params_split {c : ZKConfig} (gconf : GlobalConfig c) (globals :
               _hbs_outbelow, _hbs_outfresh, _hbs_validBinRep, _hbs_sound, _hbs_complete⟩ :=
               seCmds_correct gconf globals p' specs H_simple H_funcCall H_simple_domain hspecs_cover
                 hspecs_rets_cover (params.foldl (fun acc pm => acc.insert pm.name) emptyVarIDSet)
-                { nextVarId := nv1 } FFFormula.true body inSymEnv hinSymEnv_below
+                { nextVarId := nv1, globals := globals } FFFormula.true body inSymEnv hinSymEnv_below
                 (seFunc_inSymEnv_validBinRep gconf globals params
                   (Func.mk name params rets body) nv1 paramVars inSymEnv hmp)
                 hbody_pre bodySpec hbs
@@ -3499,7 +3499,7 @@ theorem seFunc_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
       | ok result =>
         obtain ⟨nv1, paramVars, inSymEnv⟩ := result
         simp only [hmp] at hseFunc_eq
-        cases hbs : seCmds gconf { nextVarId := nv1 } inSymEnv specs body with
+        cases hbs : seCmds gconf { nextVarId := nv1, globals := globals } inSymEnv specs body with
         | error e => simp [hbs] at hseFunc_eq
         | ok bodySpec =>
           simp only [hbs] at hseFunc_eq
@@ -3529,7 +3529,7 @@ theorem seFunc_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
               hbs_outbelow, hbs_outfresh, _hbs_validBinRep, hbs_sound, hbs_complete⟩ :=
               seCmds_correct gconf globals p' specs H_simple H_funcCall H_simple_domain hspecs_cover
                 hspecs_rets_cover (params.foldl (fun acc pm => acc.insert pm.name) emptyVarIDSet)
-                { nextVarId := nv1 } FFFormula.true body inSymEnv hinSymEnv_below
+                { nextVarId := nv1, globals := globals } FFFormula.true body inSymEnv hinSymEnv_below
                 (seFunc_inSymEnv_validBinRep gconf globals params
                   (Func.mk name params rets body) nv1 paramVars inSymEnv hmp)
                 hbody_pre bodySpec hbs
@@ -3573,7 +3573,7 @@ theorem seFunc_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
                       exact getOutParamsValues_shape bodyEnv' rets vs hgv
             · intro badName hunreach
               show FormulaNamesBelow (FFFormula.and bodySpec.f retEqFormula) badName
-              exact ⟨seCmds_names_below gconf p' badName hunreach { nextVarId := nv1 } inSymEnv
+              exact ⟨seCmds_names_below gconf p' badName hunreach { nextVarId := nv1, globals := globals } inSymEnv
                   specs (H_simple_names_below badName) hspecs_wf hspecs_cover body bodySpec hbs,
                 mintFreshRetsWithEq_names_below bodySpec.nextVarId bodySpec.outSymEnv rets nv2
                   retVars retBinds retEqFormula hmr badName⟩
@@ -3701,7 +3701,7 @@ theorem seFunc_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
               set fMacro : FFMacro c :=
                 { name := name, params := paramVars ++ retVars ++ auxVarsList,
                   body := FFFormula.and bodySpec.f retEqFormula,
-                  vars_info := symEnvToMacroVarsInfo globals
+                  vars_info := symEnvToMacroVarsInfo gconf globals
                     (retBinds.foldl (fun env (id, sv) => setVar env id sv) bodySpec.outSymEnv) }
                 with hFMacro_def
               have hfm : fetchMacro gconf (fMacro :: macrosOf specs) fMacro.name =

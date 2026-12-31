@@ -129,7 +129,7 @@ theorem seFunc_f_name_eq {c : ZKConfig} (gconf : GlobalConfig c) (globals : Glob
     | ok result =>
         obtain ⟨nv1, paramVars, inSymEnv⟩ := result
         simp only [hmp] at h
-        cases hbs : seCmds gconf { nextVarId := nv1 } inSymEnv specs body with
+        cases hbs : seCmds gconf { nextVarId := nv1, globals := globals } inSymEnv specs body with
         | error e => simp [hbs] at h
         | ok bodySpec =>
             simp only [hbs] at h

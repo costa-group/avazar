@@ -909,11 +909,27 @@ theorem evalFormula_and_intro {c : ZKConfig} (gconf : GlobalConfig c) (assign : 
   simp [evalFormula, h1, h2]
 
 /-- `.anno` is transparent to `evalFormula` -- it carries no semantic weight, purely a
-    description string. -/
-theorem evalFormula_anno {c : ZKConfig} (gconf : GlobalConfig c) (assign : Assignment c)
-    (f : FFFormula c) (s : String) (ms : List (FFMacro c)) :
-    evalFormula gconf assign (.anno f s) ms = evalFormula gconf assign f ms := by
-  simp only [evalFormula]
+    description. -/
+theorem evalFormula_annotateFormula {c : ZKConfig} (gconf : GlobalConfig c)
+    (assign : Assignment c) (f : FFFormula c) (a : Option (FormulaAnnotation c))
+    (ms : List (FFMacro c)) :
+    evalFormula gconf assign (annotateFormula f a) ms = evalFormula gconf assign f ms := by
+  cases a <;> simp only [annotateFormula, evalFormula]
+
+theorem ffVarsOfFormula_annotateFormula {c : ZKConfig} (f : FFFormula c)
+    (a : Option (FormulaAnnotation c)) :
+    ffVarsOfFormula (annotateFormula f a) = ffVarsOfFormula f := by
+  cases a <;> simp only [annotateFormula, ffVarsOfFormula]
+
+theorem bVarsOfFormula_annotateFormula {c : ZKConfig} (f : FFFormula c)
+    (a : Option (FormulaAnnotation c)) :
+    bVarsOfFormula (annotateFormula f a) = bVarsOfFormula f := by
+  cases a <;> simp only [annotateFormula, bVarsOfFormula]
+
+theorem FormulaNamesBelow_annotateFormula {c : ZKConfig} (f : FFFormula c)
+    (a : Option (FormulaAnnotation c)) (name : String) (h : FormulaNamesBelow f name) :
+    FormulaNamesBelow (annotateFormula f a) name := by
+  cases a <;> simpa only [annotateFormula, FormulaNamesBelow] using h
 
 /-- `.ite` short-circuits under `evalFormula`: once the guard is known true, the "then" branch
     alone decides the result -- the "else" branch is never evaluated, so no fact about it is
@@ -4871,11 +4887,12 @@ theorem mergeIfBranches_complete {c : ZKConfig}
     `specVars` (`ffVarsOfFormula`/`bVarsOfFormula` both distribute over `.and`, and pass
     straight through the `.anno` wrapper `seqComposition` puts around `cmdSpec1.f`). -/
 theorem specVars_seqComposition {c : ZKConfig} (gconf : GlobalConfig c) (sconf : SymExecConfig c)
-    (cmd : ComWithMD c) (spec1 spec2 specComposed : CmdsSpec c)
-    (heq : seqComposition gconf sconf cmd spec1 spec2 = Except.ok specComposed) (v : Var) :
+    (annotation : Option (FormulaAnnotation c)) (spec1 spec2 specComposed : CmdsSpec c)
+    (heq : seqComposition gconf sconf annotation spec1 spec2 = Except.ok specComposed) (v : Var) :
     v ∈ specVars specComposed ↔ v ∈ specVars spec1 ∨ v ∈ specVars spec2 := by
   simp only [seqComposition, Except.ok.injEq] at heq
-  simp only [specVars, ← heq, ffVarsOfFormula, bVarsOfFormula, Std.TreeSet.mem_union_iff]
+  simp only [specVars, ← heq, ffVarsOfFormula, bVarsOfFormula,
+    ffVarsOfFormula_annotateFormula, bVarsOfFormula_annotateFormula, Std.TreeSet.mem_union_iff]
   tauto
 
 -- ---------------------------------------------------------------------------
@@ -4895,7 +4912,7 @@ theorem specVars_seqComposition {c : ZKConfig} (gconf : GlobalConfig c) (sconf :
     `SymEnv`/`Assignment` pair" lemma that hasn't been built yet, so it's deferred.) -/
 theorem seqComposition_sound {c : ZKConfig}
     (gconf : GlobalConfig c) (sconf : SymExecConfig c) (specs : List (FuncSpec c))
-    (spec1 spec2 : CmdsSpec c) (annoStr : String)
+    (spec1 spec2 : CmdsSpec c) (annotation : Option (FormulaAnnotation c))
     (concrete1 concrete2 : Env c → Except String (Env c))
     (hin1_below : varSetBelow (symEnvVars spec1.inSymEnv) sconf.nextVarId)
     (h1_mono : sconf.nextVarId ≤ spec1.nextVarId)
@@ -4924,7 +4941,7 @@ theorem seqComposition_sound {c : ZKConfig}
       agreesOnFF (symEnvVars spec1.inSymEnv) assignment assignment' ∧
       (∀ n, Var.ffv n ∉ (specVars spec1 ∪ specVars spec2) → assignment'.ff n = assignment.ff n) ∧
       (∀ n, Var.boolv n ∉ (specVars spec1 ∪ specVars spec2) → assignment'.bool n = assignment.bool n) ∧
-      evalFormula gconf assignment' (.and (.anno spec1.f annoStr) spec2.f) (macrosOf specs) =
+      evalFormula gconf assignment' (.and (annotateFormula spec1.f annotation) spec2.f) (macrosOf specs) =
         Except.ok true ∧
       EnvMatches assignment' spec2.outSymEnv env' := by
   cases hc1 : concrete1 env with
@@ -5006,8 +5023,8 @@ theorem seqComposition_sound {c : ZKConfig}
       have hn1 : Var.boolv n ∉ specVars spec1 := fun h => hn (Std.TreeSet.mem_union_of_left h)
       have hn2 : Var.boolv n ∉ specVars spec2 := fun h => hn (Std.TreeSet.mem_union_of_right h)
       exact (a2_boolframe n hn2).trans (a1_boolframe n hn1)
-    · exact evalFormula_and_intro gconf assignment2 (.anno spec1.f annoStr) spec2.f
-        (macrosOf specs) (by rw [evalFormula_anno]; exact h_f1_assignment2) a2_eval
+    · exact evalFormula_and_intro gconf assignment2 (annotateFormula spec1.f annotation) spec2.f
+        (macrosOf specs) (by rw [evalFormula_annotateFormula]; exact h_f1_assignment2) a2_eval
 
 -- ---------------------------------------------------------------------------
 -- Completeness of `seqComposition`
@@ -5027,7 +5044,7 @@ theorem seqComposition_sound {c : ZKConfig}
     `h1_complete` into `h2_complete`, never conjured from bare symbolic/assignment data alone. -/
 theorem seqComposition_complete {c : ZKConfig}
     (gconf : GlobalConfig c) (specs : List (FuncSpec c))
-    (spec1 spec2 : CmdsSpec c) (annoStr : String)
+    (spec1 spec2 : CmdsSpec c) (annotation : Option (FormulaAnnotation c))
     (concrete1 concrete2 : Env c → Except String (Env c))
     (hlink : spec2.inSymEnv = spec1.outSymEnv)
     (h1_complete : ∀ env assignment, EnvMatches assignment spec1.inSymEnv env →
@@ -5041,13 +5058,13 @@ theorem seqComposition_complete {c : ZKConfig}
     (env : Env c) (assignment : Assignment c) (hmatch : EnvMatches assignment spec1.inSymEnv env)
     (assignment' : Assignment c)
     (h_ff_agree : agreesOnFF (symEnvVars spec1.inSymEnv) assignment assignment')
-    (heval : evalFormula gconf assignment' (.and (.anno spec1.f annoStr) spec2.f)
+    (heval : evalFormula gconf assignment' (.and (annotateFormula spec1.f annotation) spec2.f)
       (macrosOf specs) = Except.ok true) :
     ∃ env', (concrete1 env).bind concrete2 = Except.ok env' ∧
       EnvMatches assignment' spec2.outSymEnv env' := by
-  obtain ⟨heval1, heval2⟩ := evalFormula_and_elim gconf assignment' (.anno spec1.f annoStr) spec2.f
+  obtain ⟨heval1, heval2⟩ := evalFormula_and_elim gconf assignment' (annotateFormula spec1.f annotation) spec2.f
     (macrosOf specs) heval
-  rw [evalFormula_anno] at heval1
+  rw [evalFormula_annotateFormula] at heval1
   obtain ⟨env1, hc1, hmatch1⟩ := h1_complete env assignment hmatch assignment' h_ff_agree heval1
   have hmatch1' : EnvMatches assignment' spec2.inSymEnv env1 := by rw [hlink]; exact hmatch1
   obtain ⟨env2, hc2, hmatch2⟩ :=
@@ -5285,12 +5302,12 @@ theorem seCmd_domain_of_defined {c : ZKConfig} (gconf : GlobalConfig c) (sconf :
           exact seCmd_domain_of_defined gconf sconf symEnv specs H_simple_domain vars md
             (Com.loop repVal.val body) hpre' spec heq
   | .loop (rep+1) body, hpre =>
-      cases hfirstSpec_eq : seCmds gconf { nextVarId := sconf.nextVarId } symEnv specs body with
+      cases hfirstSpec_eq : seCmds gconf sconf symEnv specs body with
       | error e => simp [seCmd, hfirstSpec_eq] at heq
       | ok firstSpec =>
       have hbody_pre : ∀ id, id ∈ definedVarsCmds vars body → symEnv.contains id :=
         fun id hid => hpre id (by simp only [definedVarsCom] at hid ⊢; exact hid)
-      have hfirstDom := seCmds_domain_of_defined gconf { nextVarId := sconf.nextVarId } symEnv specs
+      have hfirstDom := seCmds_domain_of_defined gconf sconf symEnv specs
         H_simple_domain vars body hbody_pre firstSpec hfirstSpec_eq
       cases hrestSpec_eq : seCmd gconf { sconf with nextVarId := firstSpec.nextVarId }
           firstSpec.outSymEnv specs (ComWithMD.mk md (Com.loop rep body)) with
@@ -5305,10 +5322,10 @@ theorem seCmd_domain_of_defined {c : ZKConfig} (gconf : GlobalConfig c) (sconf :
         firstSpec.outSymEnv specs H_simple_domain vars md (Com.loop rep body) hrest_pre restSpec
         hrestSpec_eq
       have hspecComposed_eq :
-          seqComposition gconf sconf (ComWithMD.mk md (Com.loop (rep+1) body)) firstSpec
+          seqComposition gconf sconf none firstSpec
             restSpec = Except.ok spec := by
         have h : seCmd gconf sconf symEnv specs (ComWithMD.mk md (Com.loop (rep+1) body)) =
-            seqComposition gconf sconf (ComWithMD.mk md (Com.loop (rep+1) body)) firstSpec
+            seqComposition gconf sconf none firstSpec
               restSpec := by
           simp only [seCmd, hfirstSpec_eq, hrestSpec_eq]
         rw [← h]; exact heq
@@ -5454,10 +5471,12 @@ theorem seCmds_domain_of_defined {c : ZKConfig} (gconf : GlobalConfig c) (sconf 
           { sconf with nextVarId := cmdSpec.nextVarId } cmdSpec.outSymEnv specs H_simple_domain vars
           rest hrest_pre cmdsSpec hcmdsSpec_eq
         have hspecComposed_eq :
-            seqComposition gconf sconf (ComWithMD.mk md cmd') cmdSpec cmdsSpec =
+            seqComposition gconf sconf (some (genCmdAnnotation sconf.globals (ComWithMD.mk md cmd')
+                symEnv cmdSpec.outSymEnv)) cmdSpec cmdsSpec =
               Except.ok spec := by
           have h : seCmds gconf sconf symEnv specs (ComWithMD.mk md cmd' :: rest) =
-              seqComposition gconf sconf (ComWithMD.mk md cmd') cmdSpec cmdsSpec := by
+              seqComposition gconf sconf (some (genCmdAnnotation sconf.globals (ComWithMD.mk md cmd')
+                symEnv cmdSpec.outSymEnv)) cmdSpec cmdsSpec := by
             simp only [seCmds, hcmdSpec_eq, hcmdsSpec_eq]
           rw [← h]; exact heq
         simp only [seqComposition, Except.ok.injEq] at hspecComposed_eq
@@ -6049,7 +6068,7 @@ theorem seCmd_names_below {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
                 simp only [seqComposition] at hspec_eq
                 injection hspec_eq with hspec_eq
                 simp only [FormulaNamesBelow, ← hspec_eq]
-                exact ⟨ihFirst, ihRest⟩
+                exact ⟨FormulaNamesBelow_annotateFormula _ _ _ ihFirst, ihRest⟩
     | .loop 0 _body =>
         simp only [seCmd] at hspec_eq
         injection hspec_eq with hspec_eq
@@ -6193,7 +6212,7 @@ theorem seCmds_names_below {c : ZKConfig} (gconf : GlobalConfig c) (p : Prog c)
               simp only [seqComposition] at hspec_eq
               injection hspec_eq with hspec_eq
               simp only [FormulaNamesBelow, ← hspec_eq]
-              exact ⟨ihCmd, ihRest⟩
+              exact ⟨FormulaNamesBelow_annotateFormula _ _ _ ihCmd, ihRest⟩
 termination_by (numOfLoopExpComs cmds, sizeOfComs cmds)
 decreasing_by
   · have h1 : numOfLoopExpCom (ComWithMD.mk md cmd') ≤
@@ -6288,7 +6307,8 @@ theorem noop_spec_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
     conjunct (needed to restate `spec2`'s freshness, phrased relative to its own input
     `spec1.outSymEnv`, in terms of the original `symEnv`). -/
 theorem seqComposition_correct {c : ZKConfig} (gconf : GlobalConfig c) (sconf : SymExecConfig c)
-    (specs : List (FuncSpec c)) (ctx : FFFormula c) (cmd : ComWithMD c) (symEnv : SymEnv c)
+    (specs : List (FuncSpec c)) (ctx : FFFormula c)
+    (annotation : Option (FormulaAnnotation c)) (symEnv : SymEnv c)
     (hbelow : varSetBelow (symEnvVars symEnv) sconf.nextVarId)
     (concrete1 concrete2 concrete : Env c → Except String (Env c))
     (hconcrete : ∀ env, concrete env = (concrete1 env).bind concrete2)
@@ -6330,7 +6350,7 @@ theorem seqComposition_correct {c : ZKConfig} (gconf : GlobalConfig c) (sconf : 
           evalFormula gconf assignment' spec2.f (macrosOf specs) = Except.ok true →
           ∃ env2, concrete2 env = Except.ok env2 ∧ EnvMatches assignment' spec2.outSymEnv env2)
     (specComposed : CmdsSpec c)
-    (heq : seqComposition gconf sconf cmd spec1 spec2 = Except.ok specComposed) :
+    (heq : seqComposition gconf sconf annotation spec1 spec2 = Except.ok specComposed) :
     specComposed.inSymEnv = symEnv ∧
     sconf.nextVarId ≤ specComposed.nextVarId ∧
     (∀ v ∈ specVars specComposed, v ∈ symEnvVars symEnv ∨ sconf.nextVarId ≤ varIndex v) ∧
@@ -6361,12 +6381,12 @@ theorem seqComposition_correct {c : ZKConfig} (gconf : GlobalConfig c) (sconf : 
   have hCompNext : specComposed.nextVarId = spec2.nextVarId := by
     have h := heq; simp only [seqComposition, Except.ok.injEq] at h; rw [← h]
   have hCompF : specComposed.f = FFFormula.and
-      (.anno spec1.f s!":meta-data \"{genCmdAnnotation cmd}\"") spec2.f := by
+      (annotateFormula spec1.f annotation) spec2.f := by
     have h := heq; simp only [seqComposition, Except.ok.injEq] at h; rw [← h]
   refine ⟨hCompIn.trans h1_in, ?_, ?_, ?_, ?_, ?_, ValidBinRep_trivial gconf _ _, ?_, ?_⟩
   · rw [hCompNext]; exact h1_mono.trans h2_mono
   · intro v hv
-    rcases (specVars_seqComposition gconf sconf cmd spec1 spec2 specComposed heq v).mp hv
+    rcases (specVars_seqComposition gconf sconf annotation spec1 spec2 specComposed heq v).mp hv
       with hv1 | hv2
     · exact h1_fresh v hv1
     · rcases h2_fresh v hv2 with h | h
@@ -6374,7 +6394,7 @@ theorem seqComposition_correct {c : ZKConfig} (gconf : GlobalConfig c) (sconf : 
       · exact Or.inr (h1_mono.trans h)
   · intro v hv
     rw [hCompNext]
-    rcases (specVars_seqComposition gconf sconf cmd spec1 spec2 specComposed heq v).mp hv
+    rcases (specVars_seqComposition gconf sconf annotation spec1 spec2 specComposed heq v).mp hv
       with hv1 | hv2
     · exact lt_of_lt_of_le (h1_below v hv1) h2_mono
     · exact h2_below v hv2
@@ -6388,24 +6408,24 @@ theorem seqComposition_correct {c : ZKConfig} (gconf : GlobalConfig c) (sconf : 
     rw [hconcrete] at hc
     obtain ⟨assignment', ff_agree, frame_ff, frame_bool, heval, hmatch'⟩ :=
       seqComposition_sound gconf sconf specs spec1 spec2
-        s!":meta-data \"{genCmdAnnotation cmd}\"" concrete1 concrete2
+        annotation concrete1 concrete2
         (h1_in ▸ hbelow) h1_mono h1_below h1_sound h2_fresh h2_sound h2_in
         env assignment (h1_in ▸ hmatch) env' hc
     rw [h1_in] at ff_agree
     refine ⟨assignment', ff_agree, agreesOnBool_symEnvVars symEnv assignment assignment',
       ?_, ?_, ?_, ?_⟩
     · intro n hn
-      exact frame_ff n (fun hmem => hn ((specVars_seqComposition gconf sconf cmd spec1 spec2
+      exact frame_ff n (fun hmem => hn ((specVars_seqComposition gconf sconf annotation spec1 spec2
         specComposed heq (Var.ffv n)).mpr (Std.TreeSet.mem_union_iff.mp hmem)))
     · intro n hn
-      exact frame_bool n (fun hmem => hn ((specVars_seqComposition gconf sconf cmd spec1 spec2
+      exact frame_bool n (fun hmem => hn ((specVars_seqComposition gconf sconf annotation spec1 spec2
         specComposed heq (Var.boolv n)).mpr (Std.TreeSet.mem_union_iff.mp hmem)))
     · rw [hCompF]; exact heval
     · rw [hCompOut]; exact hmatch'
   · intro env assignment hmatch assignment' hagree heval
     rw [hCompF] at heval
     obtain ⟨env', hbind, hmatch'⟩ := seqComposition_complete gconf specs spec1 spec2
-      s!":meta-data \"{genCmdAnnotation cmd}\"" concrete1 concrete2 h2_in h1_complete h2_complete
+      annotation concrete1 concrete2 h2_in h1_complete h2_complete
       env assignment (h1_in ▸ hmatch) assignment' (h1_in ▸ hagree) heval
     refine ⟨env', ?_, ?_⟩
     · rw [hconcrete]; exact hbind
@@ -6797,16 +6817,16 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals
     | .loop (rep+1) body =>
         intro symEnv hbelow hvalid hdef spec hspec_eq
         have hbody_pre : ∀ id, id ∈ definedVarsCmds vars body → symEnv.contains id := hdef
-        cases hfirstSpec_eq : seCmds gconf { nextVarId := sconf.nextVarId } symEnv specs body with
+        cases hfirstSpec_eq : seCmds gconf sconf symEnv specs body with
         | error e => simp [seCmd, hfirstSpec_eq] at hspec_eq
         | ok firstSpec =>
         obtain ⟨hfirstSpec_in, hfirstSpec_mono, hfirstSpec_fresh,
           hfirstSpec_below, hfirstSpec_outbelow, hfirstSpec_outfresh, _hfirstSpec_validBinRep,
           hfirstSpec_sound, hfirstSpec_complete⟩ :=
           seCmds_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
-            hspecs_rets_cover vars { nextVarId := sconf.nextVarId } ctx body symEnv hbelow hvalid
+            hspecs_rets_cover vars sconf ctx body symEnv hbelow hvalid
             hbody_pre firstSpec hfirstSpec_eq
-        have hfirstDom := seCmds_domain_of_defined gconf { nextVarId := sconf.nextVarId } symEnv
+        have hfirstDom := seCmds_domain_of_defined gconf sconf symEnv
           specs H_simple_domain vars body hbody_pre firstSpec hfirstSpec_eq
         rw [← hfirstSpec_in] at hfirstSpec_sound hfirstSpec_complete
         have hrest_pre : ∀ id, id ∈ definedVarsCmds vars body → firstSpec.outSymEnv.contains id :=
@@ -6855,14 +6875,14 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals
           simp only [evalCmd, Except.bind]
           cases evalCmds gconf globals p env body <;> rfl
         have hspecComposed_eq :
-            seqComposition gconf sconf (ComWithMD.mk md (Com.loop (rep+1) body)) firstSpec
+            seqComposition gconf sconf none firstSpec
               restSpec = Except.ok spec := by
           have h : seCmd gconf sconf symEnv specs (ComWithMD.mk md (Com.loop (rep+1) body)) =
-              seqComposition gconf sconf (ComWithMD.mk md (Com.loop (rep+1) body)) firstSpec
+              seqComposition gconf sconf none firstSpec
                 restSpec := by
             simp only [seCmd, hfirstSpec_eq, hrestSpec_eq]
           rw [← h]; exact hspec_eq
-        exact seqComposition_correct gconf sconf specs ctx (ComWithMD.mk md (Com.loop (rep+1) body))
+        exact seqComposition_correct gconf sconf specs ctx none
           symEnv hbelow
           (fun env => evalCmds gconf globals p env body)
           (fun env => evalCmd gconf globals p env (ComWithMD.mk md (Com.loop rep body)))
@@ -7132,13 +7152,15 @@ theorem seCmds_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
           simp only [evalCmds, Except.bind]
           cases evalCmd gconf globals p env (ComWithMD.mk md cmd') <;> rfl
         have hspecComposed_eq :
-            seqComposition gconf sconf (ComWithMD.mk md cmd') cmdSpec cmdsSpec =
+            seqComposition gconf sconf (some (genCmdAnnotation sconf.globals (ComWithMD.mk md cmd')
+                symEnv cmdSpec.outSymEnv)) cmdSpec cmdsSpec =
               Except.ok spec := by
           have h : seCmds gconf sconf symEnv specs (ComWithMD.mk md cmd' :: rest) =
-              seqComposition gconf sconf (ComWithMD.mk md cmd') cmdSpec cmdsSpec := by
+              seqComposition gconf sconf (some (genCmdAnnotation sconf.globals (ComWithMD.mk md cmd')
+                symEnv cmdSpec.outSymEnv)) cmdSpec cmdsSpec := by
             simp only [seCmds, hcmdSpec_eq, hcmdsSpec_eq]
           rw [← h]; exact hspec_eq
-        exact seqComposition_correct gconf sconf specs ctx (ComWithMD.mk md cmd') symEnv hbelow
+        exact seqComposition_correct gconf sconf specs ctx _ symEnv hbelow
           (fun env => evalCmd gconf globals p env (ComWithMD.mk md cmd'))
           (fun env => evalCmds gconf globals p env rest)
           (fun env => evalCmds gconf globals p env (ComWithMD.mk md cmd' :: rest))

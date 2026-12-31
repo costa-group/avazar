@@ -407,13 +407,14 @@ def genExprAnnotation {c : ZKConfig} (e : Expr c) : String :=
   | .id s =>
       s!"{s}"
 
-def genCmdAnnotation {c : ZKConfig} (i : ComWithMD c) : String :=
+def genCmdMetaData {c : ZKConfig} (i : ComWithMD c) : String :=
   match i with
   | .mk _ info =>
       match info with
       | .assign out e => s!"{out} := {genExprAnnotation e}"
       | .if_stmt cond _tb _eb =>
           s!"if ({genCondAnnotation cond})"
+      -- the annotation of a loop is that of `loop_exp`, there is no one for each iteration
       | .loop_exp rep _body => s!"repeat_exp {rep}"
       | .loop rep _body => s!"repeat {rep}"
       | .new_array out size => s!"array.new {size} {out}"
@@ -424,31 +425,75 @@ def genCmdAnnotation {c : ZKConfig} (i : ComWithMD c) : String :=
          let outsStr := String.intercalate ", " (outs.map (fun v => s!"{v}"))
          let argsStr := String.intercalate ", " (args.map toString)
          if (outs == []) then
-            s!"call {fname} ({argsStr})"
+            s!"call {fname} ({argsStr})  | no return"
          else
             s!"call {fname} ({argsStr}) to {outsStr}"
 
+
+/-- The information about a variable whose symbolic value is `sv`. -/
+def symValueToVarInfo {c : ZKConfig} (sv : SymValue c) : MacroVarInfo c :=
+  match sv with
+  | .simple (.ffvar ffVar) => .ffVar ffVar.var
+  | .simple (.const v) => .const v
+  | .array arr =>
+    .array (arr.toList.map (fun elem =>
+      match elem with
+      | .ffvar ffVar => .inl ffVar.var
+      | .const v => .inr v))
+
+/-- The information about the variables `ids`, without the global arrays. -/
+def genVarsInfo {c : ZKConfig} (globals : Globals c) (symEnv : SymEnv c) (ids : List VarID)
+    : MacroVarsInfo c :=
+  ids.eraseDups.filterMap (fun id =>
+    if isGlobal globals id then none
+    else
+      match getVar symEnv id with
+      | Except.ok sv => some (id, symValueToVarInfo sv)
+      | Except.error _ => none)
+
+/-- The annotation for the formula of a command. For function calls, it includes the information
+    about the arguments (before the call) and the outputs (after the call). -/
+def genCmdAnnotation {c : ZKConfig} (globals : Globals c) (cmd : ComWithMD c)
+    (inSymEnv outSymEnv : SymEnv c) : FormulaAnnotation c :=
+  {
+    meta_data := genCmdMetaData cmd,
+    vars_info :=
+      match cmd with
+      | .mk _ (.func_call outs _ args) =>
+        let argIds := args.filterMap (fun arg =>
+          match arg with
+          | .var id => some id
+          | .val _ _ => none)
+        some (genVarsInfo globals inSymEnv argIds, genVarsInfo globals outSymEnv outs)
+      | _ => none
+  }
+
+/-- Add an annotation to a formula, if there is one. -/
+def annotateFormula {c : ZKConfig} (f : FFFormula c) (annotation : Option (FormulaAnnotation c))
+    : FFFormula c :=
+  match annotation with
+  | none => f
+  | some a => .anno f a
 
 /-- Sequence two `CmdsSpec`s: conjoin their formulas and thread the first's output as the
     second's input. Purely structural glue -- doesn't need to know what either half actually
     computes (see `seqComposition_correct`).
 
-    `cmd` is the command whose translation this composition corresponds to; it isn't used yet
-    beyond annotating `cmdSpec1.f`'s conjunct with an (currently empty) description -- to be
-    filled in later with something derived from `cmd`. The annotation is `FFFormula.anno`,
+    `annotation`, if any, is attached to `cmdSpec1.f`: `seCmds` annotates the formula of every
+    command, while the iterations of a loop are not annotated. The annotation is `FFFormula.anno`,
     which every consumer of formulas (`evalFormula`, `ffVarsOfFormula`, ...) passes through
     unchanged, so it carries no semantic weight. -/
 def seqComposition {c : ZKConfig}
     (_gconf : GlobalConfig c)
     (_sconf : SymExecConfig c)
-    (cmd : ComWithMD c)
+    (annotation : Option (FormulaAnnotation c))
     (cmdSpec1 : CmdsSpec c)
     (cmdsSpec2 : CmdsSpec c)
     : Except String (CmdsSpec c) :=
   Except.ok {
     inSymEnv := cmdSpec1.inSymEnv,
     outSymEnv := cmdsSpec2.outSymEnv,
-    f := FFFormula.and (.anno cmdSpec1.f s!":meta-data \"{genCmdAnnotation cmd}\"") cmdsSpec2.f,
+    f := FFFormula.and (annotateFormula cmdSpec1.f annotation) cmdsSpec2.f,
     nextVarId := cmdsSpec2.nextVarId
   }
 
@@ -548,7 +593,7 @@ def seCmd {c : ZKConfig}
             match seCmd gconf sconf' specFirstIter.outSymEnv specs i' with
             | Except.error msg => Except.error msg
             | Except.ok specRestIter =>
-              seqComposition gconf sconf i specFirstIter specRestIter
+              seqComposition gconf sconf none specFirstIter specRestIter
       -- Loop with 0 iterations.
       | Com.loop 0 _body =>
           Except.ok {
@@ -605,7 +650,8 @@ def seCmds {c : ZKConfig}
       match seCmds gconf sconf' cmdSpec.outSymEnv specs rest with
       | Except.error msg => Except.error msg
       | Except.ok cmdsSpec =>
-        seqComposition gconf sconf cmd cmdSpec cmdsSpec
+        let annotation := genCmdAnnotation sconf.globals cmd symEnv cmdSpec.outSymEnv
+        seqComposition gconf sconf (some annotation) cmdSpec cmdsSpec
 
 termination_by (numOfLoopExpComs cmds, sizeOfComs cmds)
 decreasing_by
@@ -723,23 +769,13 @@ def mintFreshRetsWithEq {c : ZKConfig} (nextVarId : Nat) (bodySymEnv : SymEnv c)
       | Except.ok (nv2, vs2, binds, restf) =>
         Except.ok (nv2, vs ++ vs2, (r.name, sv) :: binds, FFFormula.and eqf restf)
 
-/-- The values of the local variables (global arrays are not included) at the end of a function -/
-def symEnvToMacroVarsInfo {c : ZKConfig} (globals : Globals c) (symEnv : SymEnv c)
-    : MacroExitVarsInfo c :=
-  symEnv.toList.foldl (fun acc (id, simpleSymVal) =>
-    if isGlobal globals id then acc else
-    match simpleSymVal with
-    | .simple v =>
-      match v with
-      | .ffvar ffVar => (id,(MacroExitVarInfo.ffVar ffVar.var)) :: acc
-      | .const c => (id,(MacroExitVarInfo.const c)) :: acc
-    | .array arr =>
-      let a := arr.toList.map (fun elem =>
-          match elem with
-          | .ffvar ffVar => (.inl ffVar.var)
-          | .const v => (.inr v)
-        )
-      (id, MacroExitVarInfo.array a) :: acc
+/-- The information about the local variables at the end of a function: global arrays are not
+    included, nor variables that do not satisfy `gconf.out_var_crit`. -/
+def symEnvToMacroVarsInfo {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c)
+    (symEnv : SymEnv c) : MacroVarsInfo c :=
+  symEnv.toList.foldl (fun acc (id, sv) =>
+    if isGlobal globals id || !gconf.out_var_crit id then acc
+    else (id, symValueToVarInfo sv) :: acc
   ) []
 
 
@@ -782,7 +818,7 @@ def seFunc {c : ZKConfig}
       match mintFreshParams (c := c) 0 params (initSymEnv globals f) with
       | Except.error e => Except.error e
       | Except.ok (nv1, paramVars, inSymEnv) =>
-        match seCmds gconf { nextVarId := nv1 } inSymEnv specs body with
+        match seCmds gconf { nextVarId := nv1, globals := globals } inSymEnv specs body with
         | Except.error e => Except.error e
         | Except.ok bodySpec =>
           match mintFreshRetsWithEq (c := c) bodySpec.nextVarId bodySpec.outSymEnv rets with
@@ -805,7 +841,7 @@ def seFunc {c : ZKConfig}
               f := { name := name,
                      params := paramVars ++ retVars ++ auxVarsList,
                      body := FFFormula.and bodySpec.f retEqFormula
-                     vars_info := symEnvToMacroVarsInfo globals outSymEnv
+                     vars_info := symEnvToMacroVarsInfo gconf globals outSymEnv
               },
               nextVarId := nv2,
               params := params,

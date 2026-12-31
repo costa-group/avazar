@@ -33,6 +33,8 @@ structure SymExecParams (c : ZKConfig) where
 structure GlobalConfig (c : ZKConfig) where
   prog_printer : ProgPrinterParams := default
   sym_exec : SymExecParams c := default
+  -- which variables are included in the `vars_info` of a macro, given their names
+  out_var_crit : String → Bool := fun _ => true
   deriving Inhabited
 
 

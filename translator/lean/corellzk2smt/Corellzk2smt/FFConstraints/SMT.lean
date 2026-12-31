@@ -37,6 +37,51 @@ def printVar {c : ZKConfig} (gconf : GlobalConfig c) (stream : IO.FS.Stream)
 --  stream.putStr s!"v_{v.id}"
   stream.putStr (varID gconf v)
 
+/- Prints the information about a variable as JSON. `quote` is how a quote is printed. -/
+def printVarInfo_asJSON {c : ZKConfig} (gconf : GlobalConfig c)
+  (stream : IO.FS.Stream) (var : MacroVarInfo c) (quote : String) : IO Unit := do
+  match var with
+  | .ffVar ffVar => stream.putStr s!"{quote}{varID gconf (Var.ffv ffVar)}{quote}"
+  | .const val => stream.putStr s!"{val.val}"
+  | .array arr =>
+      stream.putStr "["
+      let varStrs := arr.map (fun v =>
+        match v with
+        | .inl ffVar => s!"{quote}{varID gconf (Var.ffv ffVar)}{quote}"
+        | .inr val => s!"{val.val}"
+      )
+      stream.putStr (String.intercalate ", " varStrs)
+      stream.putStr "]"
+
+/-- Prints a list of variables information as JSON -/
+def printVarsInfo_asJSON {c : ZKConfig} (gconf : GlobalConfig c)
+  (stream : IO.FS.Stream) (vs : MacroVarsInfo c) (quote : String) : IO Unit := do
+  match vs with
+  | [] => return ()
+  | (id,v) :: rest =>
+      stream.putStr s!"{quote}{id}{quote}: "
+      printVarInfo_asJSON gconf stream v quote
+      if rest != [] then
+        stream.putStr ", "
+      printVarsInfo_asJSON gconf stream rest quote
+
+/-- Prints an annotation as SMT-LIB attributes. The variables information is a JSON object inside
+    a string, so its quotes are escaped; everything is escaped once more when `escape` is true
+    (when the formula itself is inside a JSON string). -/
+def printAnnotation {c : ZKConfig} (gconf : GlobalConfig c)
+  (stream : IO.FS.Stream) (a : FormulaAnnotation c) (escape : Bool) : IO Unit := do
+  let quote := if escape then "\\\"" else "\""
+  let innerQuote := if escape then "\\\\\\\"" else "\\\""
+  stream.putStr s!":meta-data {quote}{a.meta_data}{quote}"
+  match a.vars_info with
+  | none => return ()
+  | some (inVarsInfo, outVarsInfo) =>
+    stream.putStr s!" :in-vars-info {quote}\{"
+    printVarsInfo_asJSON gconf stream inVarsInfo innerQuote
+    stream.putStr s!"}{quote} :out-vars-info {quote}\{"
+    printVarsInfo_asJSON gconf stream outVarsInfo innerQuote
+    stream.putStr s!"}{quote}"
+
 mutual
 /-- Prints a term as an S-expression: (+ a b) -/
 def printTerm {c : ZKConfig} (gconf : GlobalConfig c)
@@ -154,13 +199,12 @@ def printFormula {c : ZKConfig} (gconf : GlobalConfig c)
       )
       stream.putStr (String.intercalate " " argStrs)
       stream.putStr s!"){nl}"
-  | .anno f sym =>
+  | .anno f annotation =>
       stream.putStr s!"{sp}(!{nl}"
       printFormula gconf stream f (level + 1) indent escape
-      -- if escape, replace " by \" in the symbol string
-      let symstr := s!"{sym}"
-      let symstr' := if escape then symstr.replace "\"" "\\\"" else symstr
-      stream.putStr s!"{sp}{symstr'}){nl}"
+      stream.putStr sp
+      printAnnotation gconf stream annotation escape
+      stream.putStr s!"){nl}"
 
 end
 
@@ -250,34 +294,6 @@ def printParams_asJSON {c : ZKConfig} (gconf : GlobalConfig c)
         stream.putStr ", "
       printParams_asJSON gconf stream rest
 
-/- Prints the macro exit variable information as JSON -/
-def printVarInfo_asJSON {c : ZKConfig} (gconf : GlobalConfig c)
-  (stream : IO.FS.Stream) (var : MacroExitVarInfo c) : IO Unit := do
-  match var with
-  | .ffVar ffVar => stream.putStr s!"\"{varID gconf (Var.ffv ffVar)}\""
-  | .const val => stream.putStr s!"{val.val}"
-  | .array arr =>
-      stream.putStr "["
-      let varStrs := arr.map (fun v =>
-        match v with
-        | .inl ffVar => s!"\"{varID gconf (Var.ffv ffVar)}\""
-        | .inr val => s!"{val.val}"
-      )
-      stream.putStr (String.intercalate ", " varStrs)
-      stream.putStr "]"
-
-/-- Prints a list of macro exit variable information as JSON -/
-def printVarsInfo_asJSON {c : ZKConfig} (gconf : GlobalConfig c)
-  (stream : IO.FS.Stream) (vs : MacroExitVarsInfo c) : IO Unit := do
-  match vs with
-  | [] => return ()
-  | (id,v) :: rest =>
-      stream.putStr s!"\"{id}\": "
-      printVarInfo_asJSON gconf stream v
-      if rest != [] then
-        stream.putStr ", "
-      printVarsInfo_asJSON gconf stream rest
-
 /-- Prints a macro as JSON -/
 def printMacro_asJSON {c : ZKConfig} (gconf : GlobalConfig c)
   (stream : IO.FS.Stream) (m : FFMacro c) : IO Unit := do
@@ -286,7 +302,7 @@ def printMacro_asJSON {c : ZKConfig} (gconf : GlobalConfig c)
   printParams_asJSON gconf stream m.params
   stream.putStrLn "],"
   stream.putStr "        \"vars_info\": {"
-  printVarsInfo_asJSON gconf stream m.vars_info
+  printVarsInfo_asJSON gconf stream m.vars_info "\""
   stream.putStrLn "},"
   stream.putStr "        \"formula\": \""
   printFormula gconf stream m.body 0 false true

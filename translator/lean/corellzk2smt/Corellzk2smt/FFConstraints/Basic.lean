@@ -176,6 +176,27 @@ instance : HasSubset VarSet where
   Subset s t := ∀ x, x ∈ s → x ∈ t
 
 
+/- The information about a program variable, given by its symbolic value, that can be:
+    - a FFVar
+    - a constant FF value
+    - an array of FFVar or constant values
+ -/
+inductive MacroVarInfo (c : ZKConfig)
+| ffVar (v : FFVar)
+| const (val : FF c)
+| array (arr : List (FFVar ⊕ FF c)) -- an array can contain either variables or constants
+  deriving Repr, BEq, Inhabited
+
+abbrev MacroVarsInfo (c : ZKConfig) := List (VarID × MacroVarInfo c)
+
+/- The information attached to a formula. It is only for printing, it does not affect its
+   meaning. -/
+structure FormulaAnnotation (c : ZKConfig) where
+  meta_data : String
+  -- for function calls: the arguments before the call, and the outputs after it
+  vars_info : Option (MacroVarsInfo c × MacroVarsInfo c) := none
+  deriving Repr, BEq, Inhabited
+
 mutual
 /- Term is a polynomial expression over finite fields -/
 inductive FFTerm (c : ZKConfig) where
@@ -203,7 +224,7 @@ inductive FFFormula (c : ZKConfig) where
   | imply  : FFFormula c → FFFormula c → FFFormula c  -- implication
   | iff    : FFFormula c → FFFormula c → FFFormula c  -- if and only if
   | call   : String → List (MacroCallParam c) → FFFormula c  -- macro call
-  | anno   : FFFormula c → String → FFFormula c  -- annotated formula
+  | anno   : FFFormula c → FormulaAnnotation c → FFFormula c  -- annotated formula
   deriving Repr, BEq, Inhabited
 
 end
@@ -309,27 +330,12 @@ def bVarsOfFormula {c : ZKConfig} (f : FFFormula c) : VarSet :=
 end
 
 
-/- Relates a VarID in a macro and the exit information for it, that can be:
-    - a FFVar
-    - a constant FF value
-    - an array of FFVar or constant values
- -/
-inductive MacroExitVarInfo (c : ZKConfig)
-| ffVar (v : FFVar)
-| const (val : FF c)
-| array (arr : List (FFVar ⊕ FF c)) -- an array can contain either variables or constants
-  deriving Repr, BEq, Inhabited
-
-abbrev MacroExitVarsInfo (c : ZKConfig) := List (VarID × MacroExitVarInfo c)
-
-
-
 /- A macro is a named formula with parameters -/
 structure FFMacro (c : ZKConfig) where
   name : String
   params : List Var
   body : FFFormula c
-  vars_info : MacroExitVarsInfo c := default
+  vars_info : MacroVarsInfo c := default
   deriving Repr, BEq, Inhabited
 
 /- A constraint system consists of a list of macros and the name of the main macro -/

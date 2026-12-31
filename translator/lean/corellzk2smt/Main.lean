@@ -6,6 +6,7 @@ import Corellzk2smt.Language.Core.Analysis.Useless_commands
 import Corellzk2smt.FFConstraints.SMT
 import Corellzk2smt.SymExec.BigStep
 import Cli
+import Regex
 
 open Corellzk2smt.Language.Core.Syntax.Printer
 open Corellzk2smt.Language.Core.Syntax.Parser
@@ -28,7 +29,17 @@ def buildZKConfig (p : Parsed) : IO ZKConfig := do
 /- Build the GlobalConfig configuration that we will pass everywhere -/
 def buildGlobalConfig (c : ZKConfig) (_p : Parsed) : IO (GlobalConfig c) := do
   let gconf : GlobalConfig c := default
-  pure { gconf with prog_printer.show_liveness := _p.hasFlag "showliveness" }
+  let outVarCrit : String → Bool ←
+    if _p.hasFlag "out_var_crit" then
+      match Regex.parse (_p.flag! "out_var_crit" |>.as! String) with
+      | Except.ok r => pure (fun id => r.test id)
+      | Except.error e =>
+        throw <| IO.userError s!"Invalid regular expression for out_var_crit: {e}"
+    else
+      pure (fun _ => true)
+  pure { gconf with
+    prog_printer.show_liveness := _p.hasFlag "showliveness",
+    out_var_crit := outVarCrit }
 
 /- Pretty printing of a given program -/
 def prettyPrinting
@@ -123,6 +134,8 @@ def corellzk2smtCli : Cmd := `[Cli|
     smt2, smt2_format : String;  "The format of the SMT output (smtlib,json). Default is smtlib."
     boolscm, boolean_scheme : String; "Encoding of boolean variables for bits (range, mul). \
     Default is range."
+    ovc, out_var_crit : String; "Regular expression used to decide which variables are included in \
+    the vars_info of each macro (JSON format). By default all variables are included."
   ARGS:
     input : String;      "The input program"
   EXTENSIONS:

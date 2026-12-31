@@ -22,6 +22,7 @@ open Corellzk2smt.Language.Core.Semantics.Basic
 -/
 structure SymExecConfig (c : ZKConfig) where
   nextVarId : Nat := 0
+  globals : Globals c := [] -- the global arrays, they are not included in annotations
   deriving Repr, BEq, Inhabited
 
 

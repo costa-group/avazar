@@ -15,6 +15,13 @@ name = "mathlib"
 scope = "leanprover-community"
 rev = "v4.33.0"
 
+# only used by the command line interface. There is no version for v4.33.0
+[[require]]
+name = "Regex"
+git = "https://github.com/pandaman64/lean-regex"
+rev = "v4.32.0"
+subDir = "regex"
+
 
 [[lean_lib]]
 name = "Corellzk2smt"
