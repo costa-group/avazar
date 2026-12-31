@@ -1,5 +1,8 @@
 import Mathlib.Data.ZMod.Basic
 import Mathlib.Data.Nat.Prime.Basic
+import Mathlib.NumberTheory.LucasPrimality
+import Mathlib.Tactic.NormNum.Prime
+import Mathlib.Tactic.ReduceModChar
 
 /--
 Configuration for ZK environment: the prime, number of bits, and
@@ -70,10 +73,28 @@ def mkZKConfig (k_input : Nat) (p_input : Nat) : Except String ZKConfig :=
 /- A prime number used in the Goldilocks field -/
 def goldilocks_p : ℕ := 18446744069414584321 -- 2^64 - 2^32 + 1
 
-/- Use an axiom to provide the proof that goldilocks_p is a prime
-   without the kernel "thinking"
+/- goldilocks_p is a prime, proved with the Lucas test: 7^(p-1) = 1 modulo p, and 7^((p-1)/q) is
+   not 1 for any prime factor q of p-1 = 2^32 * 3 * 5 * 17 * 257 * 65537. The powers are computed
+   by repeated squaring (reduce_mod_char), so this is fast to check.
 -/
-axiom goldilocks_is_prime : Nat.Prime goldilocks_p
+theorem goldilocks_is_prime : Nat.Prime goldilocks_p := by
+  unfold goldilocks_p
+  apply lucas_primality 18446744069414584321 7
+  · norm_num only
+    reduce_mod_char
+  · intro q hq hdvd
+    have hfac : 18446744069414584321 - 1 = 2 ^ 32 * (3 * (5 * (17 * (257 * 65537)))) := by
+      norm_num
+    have hcases : q = 2 ∨ q = 3 ∨ q = 5 ∨ q = 17 ∨ q = 257 ∨ q = 65537 := by
+      rw [hfac] at hdvd
+      simp only [hq.dvd_mul] at hdvd
+      rcases hdvd with h | h | h | h | h | h
+      · exact Or.inl ((Nat.prime_dvd_prime_iff_eq hq Nat.prime_two).mp (hq.dvd_of_dvd_pow h))
+      all_goals
+        have h' := (Nat.prime_dvd_prime_iff_eq hq (by norm_num)).mp h
+        simp [h']
+    rcases hcases with h | h | h | h | h | h <;> subst h <;> norm_num only <;> reduce_mod_char <;>
+      decide
 
 /- The Goldilocks field configuration -/
 def goldilocks64 : ZKConfig := {

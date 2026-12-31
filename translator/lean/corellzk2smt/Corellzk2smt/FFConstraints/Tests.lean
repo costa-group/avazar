@@ -74,10 +74,15 @@ example : evalFormula gconf5 assign5 (.not .true) [] = Except.ok false := by
   simp [evalFormula]
 
 -- evalFormula: range check passes when the value lies within the bounds
---   v_0 ↦ 2, and 1.val ≤ 2.val ≤ 4.val holds
-example : evalFormula gconf5 assign5 (.range (.var 0) 1 4) [] = Except.ok true := by
+--   v_0 ↦ 2, and 1 ≤ 2 ≤ 2 holds
+example : evalFormula gconf5 assign5 (.range (.var 0) 1 2) [] = Except.ok true := by
   simp only [evalFormula, evalTerm]
-  sorry
+  decide
+
+-- evalFormula: the comparisons are signed, 4 is -1 in F5, so nothing is in the range 1..4
+example : evalFormula gconf5 assign5 (.range (.var 0) 1 4) [] = Except.ok false := by
+  simp only [evalFormula, evalTerm]
+  decide
 
 -- evalFormula: a macro call expands the macro and renames its parameters
 --   "isZero" checks whether its argument equals 0; v_0 ↦ 2, so the result is false
@@ -124,7 +129,7 @@ private def mkCaptureStream : IO (IO.FS.Stream × IO.Ref String) := do
 -- printFormula: a bool variable also prints as "b_n"
 #eval do
   let (stream, ref) ← mkCaptureStream
-  printFormula gconf5 stream (.bool 1 : FFFormula F5) 0 false
+  printFormula gconf5 stream (.bool 1 : FFFormula F5) 0 false false
   let result ← ref.get
   if result == "b_1" then IO.println "OK"
   else IO.println s!"FAIL: expected ' b_1', got '{result}'"
