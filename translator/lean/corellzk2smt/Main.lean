@@ -118,6 +118,10 @@ def symExec (c : ZKConfig) (gconf : GlobalConfig c) (p : Parsed) (inFile : Strin
          IO.eprintln s!"Error during symbolic execution: {e}"
          return 1
      | Except.ok constraints =>
+         -- the main function has no macro if it does not exist or is declared with `func`
+         if let Except.error e := Corellzk2smt.FFConstraints.Basic.mainFormula gconf constraints then
+           IO.eprintln s!"Error: {e}. The main function must be declared with 'def'."
+           return 1
          let bytes ← IO.mkRef 0
          let outStream := countingStream outStream bytes
          match p.flag! "smt2_format" |>.as! String with
