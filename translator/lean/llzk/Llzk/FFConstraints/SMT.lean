@@ -358,7 +358,7 @@ def printVarsInfo_asJSON {c : ZKConfig}
 
 
 def printMacro_asJSON {c : ZKConfig}
-  (stream : IO.FS.Stream) (m : FFMacro c) (indent : Bool) : IO Unit := do
+  (stream : IO.FS.Stream) (m : FFMacro c) : IO Unit := do
   stream.putStrLn s!"    \"{m.name}\": \{"
   stream.putStr "        \"params\": ["
   printParams_asJSON stream m.params
@@ -367,22 +367,24 @@ def printMacro_asJSON {c : ZKConfig}
   printVarsInfo_asJSON stream m.vars_info
   stream.putStrLn "},"
   stream.putStr "        \"formula\": \""
-  printFormula stream m.body 0 indent true
+  printFormula stream m.body 0 false true
   stream.putStrLn " \""
   stream.putStr "     }"
 
 
 def printMacros_asJSON {c : ZKConfig}
-  (stream : IO.FS.Stream) (ms : List (FFMacro c)) (indent : Bool) : IO Unit := do
+  (stream : IO.FS.Stream) (ms : List (FFMacro c)) : IO Unit := do
   match ms with
   | [] => return ()
   | m :: rest =>
-      printMacro_asJSON stream m indent
+      printMacro_asJSON stream m
       if rest != [] then stream.putStrLn ","
-      printMacros_asJSON stream rest indent
+      printMacros_asJSON stream rest
 
+/- Prints a constraint system as JSON. The formulas are never indented, since they are inside JSON
+   strings, which cannot have line breaks. -/
 def printConstraintSystem_asJSON {c : ZKConfig}
-  (stream : IO.FS.Stream) (sys : FFConstraintSystem c) (indent : Bool) : IO Unit := do
+  (stream : IO.FS.Stream) (sys : FFConstraintSystem c) : IO Unit := do
   match mainFormula sys with
   | Except.error e => stream.putStrLn s!"Error: {e}"
   | Except.ok (f, vars) =>
@@ -390,7 +392,7 @@ def printConstraintSystem_asJSON {c : ZKConfig}
   stream.putStrLn s!"  \"prime\": \"{c.p}\","
   -- Macros
   stream.putStrLn s!"  \"macros\": \{"
-  printMacros_asJSON stream sys.macros.reverse indent-- we assume main is first
+  printMacros_asJSON stream sys.macros.reverse -- we assume main is first
   stream.putStrLn ""
   stream.putStrLn s!"  },"
   -- Main formula
@@ -399,7 +401,7 @@ def printConstraintSystem_asJSON {c : ZKConfig}
   printParams_asJSON stream vars
   stream.putStrLn s!"],"
   stream.putStr s!"    \"formula\": \""
-  printFormula stream f 0 indent true
+  printFormula stream f 0 false true
   stream.putStr s!" \""
   stream.putStrLn " }"
   stream.putStrLn "}"

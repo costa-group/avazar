@@ -84,6 +84,10 @@ def symExec (c : ZKConfig) (p : Parsed) (inFile : String) (outStream : IO.FS.Str
          IO.eprintln s!"Error during symbolic execution: {e}"
          return 1
      | Except.ok constraints =>
+         -- the main function has no macro if it does not exist or is declared with `func`
+         if let Except.error e := Llzk.FFConstraints.Basic.mainFormula constraints then
+           IO.eprintln s!"Error: {e}. The main function must be declared with 'def'."
+           return 1
          let bytes ← IO.mkRef 0
          let outStream := countingStream outStream bytes
          match p.flag! "smt2_format" |>.as! String with
@@ -95,7 +99,7 @@ def symExec (c : ZKConfig) (p : Parsed) (inFile : String) (outStream : IO.FS.Str
          | "json" =>
             IO.println s!"Generating encoding using JSON format..."
             IO.println s!""
-            @printConstraintSystem_asJSON c outStream constraints (p.hasFlag "indent_formula")
+            @printConstraintSystem_asJSON c outStream constraints
             outStream.flush
          | fmt =>
             IO.eprintln s!"Unsupported SMT output format: {fmt}."
@@ -194,7 +198,7 @@ def llzkCmd : Cmd := `[Cli|
     m, main : String;        "The main function for symbolic execution (default: main)"
     o, output : String;      "The output file. If not provided, stdout is used."
     smt2, smt2_format : String;  "The format of the SMT output (smtlib,json). Default is smtlib."
-    indent, indent_formula;  "Enable indentation when printing formulas."
+    indent, indent_formula;  "Enable indentation when printing formulas (smtlib format only)."
     stats;                   "With -se: print size statistics of the generated formula \
     (bytes, variables, atomic constraints, term size; also with macro calls expanded)."
     cmpscm, comparison_scheme : String; "Encoding of signed comparison (range_of_diff, normal). \
