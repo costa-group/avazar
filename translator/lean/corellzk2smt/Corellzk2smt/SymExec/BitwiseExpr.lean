@@ -9,11 +9,11 @@ import Corellzk2smt.SymExec.BinaryExpansion
 
 /-!
 Symbolic execution of the bitwise operators (`& | ^ << >>` and unary bitwise negation `~`),
-dispatched to from `seEvalExpr` (`SymExec/Assignment.lean`). Each `seExprXXX` is currently a
-permanent `"Not implemented yet"` stub -- `seEvalAssignmentConst` (`Assignment.lean`) already
-handles the case where both operands fully constant-fold; these are for the general,
-not-necessarily-constant case, still to be built via the binary expansion in
-`SymExec/BinaryExpansion.lean`.
+dispatched to from `seEvalExpr` (`SymExec/Assignment.lean`). The case where all operands are
+constants is already handled by `seEvalAssignmentConst` (`Assignment.lean`). In the general case the
+operands are expanded to bits (`SymExec/BinaryExpansion.lean`), and whatever can be evaluated is
+evaluated: a bit of the result is a new variable only when it cannot be a constant or a bit of an
+operand. The shifts are not implemented yet.
 -/
 
 namespace Corellzk2smt.SymExec.BigStep
@@ -25,57 +25,212 @@ open Corellzk2smt.SymExec.Basic
 open Corellzk2smt.FFConstraints.Basic
 open Corellzk2smt.SymExec.BinaryExpansion
 
-def seExprBitwiseAND {c : ZKConfig}
-    (md : CmdMD)
+/- Compute a bit of the result from those of the operands. It returns the bit, the next available
+   variable id, and a formula that defines the bit (if it is a new variable). -/
+abbrev f_bin_calc_t (c : ZKConfig) :=
+  GlobalConfig c → SymExecConfig c → Bit → Bit → Bit × Nat × FFFormula c
+
+abbrev f_mono_calc_t (c : ZKConfig) :=
+  GlobalConfig c → SymExecConfig c → Bit → Bit × Nat × FFFormula c
+
+/- A new bit, whose value is that of `t` -/
+def new_bit {c : ZKConfig} (gconf : GlobalConfig c) (sconf : SymExecConfig c) (t : FFTerm c)
+  : Bit × Nat × FFFormula c :=
+  let bitVar := sconf.nextVarId
+  (Bit.var bitVar, sconf.nextVarId + 1,
+    FFFormula.and (FFFormula.eq (FFTerm.var bitVar) t) (bool_ffvar gconf bitVar))
+
+-- $r_i = 1 - a_i$
+def calc_not {c : ZKConfig} : f_mono_calc_t c := fun gconf sconf b =>
+  match b with
+  | .const n => (Bit.const (!n), sconf.nextVarId, FFFormula.true)
+  | .var _ => new_bit gconf sconf (FFTerm.sub (FFTerm.val 1) b.toTerm)
+
+-- $r_i = a_i * b_i$
+def calc_and {c : ZKConfig} : f_bin_calc_t c := fun gconf sconf b1 b2 =>
+  match b1, b2 with
+  | .const true, b | b, .const true => (b, sconf.nextVarId, FFFormula.true)
+  | .const false, _ | _, .const false => (Bit.const false, sconf.nextVarId, FFFormula.true)
+  | _, _ => new_bit gconf sconf (FFTerm.mul b1.toTerm b2.toTerm)
+
+-- $r_i = a_i + b_i - a_i * b_i$
+def calc_or {c : ZKConfig} : f_bin_calc_t c := fun gconf sconf b1 b2 =>
+  match b1, b2 with
+  | .const false, b | b, .const false => (b, sconf.nextVarId, FFFormula.true)
+  | .const true, _ | _, .const true => (Bit.const true, sconf.nextVarId, FFFormula.true)
+  | _, _ => new_bit gconf sconf
+      (FFTerm.sub (FFTerm.add b1.toTerm b2.toTerm) (FFTerm.mul b1.toTerm b2.toTerm))
+
+--  $r_i = a_i + b_i - 2 * a_i * b_i$
+def calc_xor {c : ZKConfig} : f_bin_calc_t c := fun gconf sconf b1 b2 =>
+  match b1, b2 with
+  | .const false, b | b, .const false => (b, sconf.nextVarId, FFFormula.true)
+  | .const true, b | b, .const true => calc_not gconf sconf b
+  | _, _ => new_bit gconf sconf
+      (FFTerm.sub (FFTerm.add b1.toTerm b2.toTerm)
+        (FFTerm.mul (FFTerm.mul (FFTerm.val 2) b1.toTerm) b2.toTerm))
+
+/- Complete a list of bits with zeros, up to n bits -/
+def pad_bits (n : Nat) (bits : Bits) : Bits :=
+  bits ++ List.replicate (n - bits.length) (Bit.const false)
+
+/- Compute all the bits of the result, for two operands with the same number of bits -/
+def seExprBinBitwise_aux {c : ZKConfig}
+    (gconf : GlobalConfig c)
+    (sconf : SymExecConfig c)
+    (bits1 bits2 : Bits)
+    (f_calc : f_bin_calc_t c)
+  : Bits × Nat × FFFormula c :=
+  match bits1, bits2 with
+  | b1 :: bs1, b2 :: bs2 =>
+    let (outBit, nextVarId, f) := f_calc gconf sconf b1 b2
+    let (outBits, nextVarId', f') :=
+      seExprBinBitwise_aux gconf { sconf with nextVarId := nextVarId } bs1 bs2 f_calc
+    (outBit :: outBits, nextVarId', mkAnd f f')
+  | _, _ => ([], sconf.nextVarId, FFFormula.true)
+
+def seExprMonoBitwise_aux {c : ZKConfig}
+    (gconf : GlobalConfig c)
+    (sconf : SymExecConfig c)
+    (bits : Bits)
+    (f_calc : f_mono_calc_t c)
+  : Bits × Nat × FFFormula c :=
+  match bits with
+  | b :: bs =>
+    let (outBit, nextVarId, f) := f_calc gconf sconf b
+    let (outBits, nextVarId', f') :=
+      seExprMonoBitwise_aux gconf { sconf with nextVarId := nextVarId } bs f_calc
+    (outBit :: outBits, nextVarId', mkAnd f f')
+  | [] => ([], sconf.nextVarId, FFFormula.true)
+
+/- The bits of a result can be stored, to be reused later, only if they are those of its value,
+   i.e., if the number they represent is smaller than p. This is the case when bit k-1 is 0
+   (or missing), because then the number is smaller than 2^(k-1), which is at most p. -/
+def reusableBits (c : ZKConfig) (bits : Bits) : Option Bits :=
+  match bits[c.k-1]? with
+  | none => some bits
+  | some (.const false) => some bits
+  | some _ => none
+
+/- The number that a list of bits represents, if all of them are constants -/
+def constBits? (bits : Bits) : Option Nat :=
+  match bits with
+  | [] => some 0
+  | .const b :: rest =>
+    match constBits? rest with
+    | some n => some (b.toNat + 2 * n)
+    | none => none
+  | .var _ :: _ => none
+
+/- The last step of all bitwise operations: `spec` has the bits of the result, and `outFFVar` is a
+   variable for its value. If all bits are constants, then the result is a constant and nothing
+   else is needed. `ltP` indicates that the bits represent a number that is smaller than p. -/
+def bitwiseResult {c : ZKConfig}
+    (sconf : SymExecConfig c)
+    (symEnv : SymEnv c)
+    (outFFVar : FFVar)
+    (spec : BinExpanSpec c)
+    (ltP : Bool := false)
+  : ExprSpec c :=
+  match constBits? spec.bits with
+  | some n =>
+    { outSymEnv := symEnv,
+      f := FFFormula.true,
+      nextVarId := sconf.nextVarId,
+      result := SimpleSymVal.const n }
+  | none =>
+    { outSymEnv := spec.outSymEnv,
+      f := mkAnd spec.f (to_sum spec.bits (FFTerm.var outFFVar)),
+      nextVarId := spec.nextVarId,
+      result := SimpleSymVal.ffvar
+        ⟨outFFVar, if ltP then some spec.bits else reusableBits c spec.bits⟩ }
+
+def seExprBinBitwise {c : ZKConfig}
     (gconf : GlobalConfig c)
     (sconf : SymExecConfig c)
     (symEnv : SymEnv c)
-    (specs : List (FuncSpec c))
+    (e1 e2 : SimpleExpr c)
+    (f_calc : f_bin_calc_t c)
+    (ltP : Bool := false)
+  : Except String (ExprSpec c) :=
+  let outFFVar := sconf.nextVarId
+  match binexpn gconf { sconf with nextVarId := sconf.nextVarId + 1 } symEnv e1 with
+  | Except.error msg => Except.error msg
+  | Except.ok spec1 =>
+    match binexpn gconf { sconf with nextVarId := spec1.nextVarId } spec1.outSymEnv e2 with
+    | Except.error msg => Except.error msg
+    | Except.ok spec2 =>
+      let n := max spec1.bits.length spec2.bits.length
+      let (outBits, nextVarId, f) :=
+        seExprBinBitwise_aux gconf { sconf with nextVarId := spec2.nextVarId }
+          (pad_bits n spec1.bits) (pad_bits n spec2.bits) f_calc
+      Except.ok (bitwiseResult sconf symEnv outFFVar
+        { outSymEnv := spec2.outSymEnv,
+          nextVarId := nextVarId,
+          f := mkAnd spec1.f (mkAnd spec2.f f),
+          bits := outBits } ltP)
+
+def seExprMonoBitwise {c : ZKConfig}
+    (gconf : GlobalConfig c)
+    (sconf : SymExecConfig c)
+    (symEnv : SymEnv c)
+    (e : SimpleExpr c)
+    (f_calc : f_mono_calc_t c)
+  : Except String (ExprSpec c) :=
+  let outFFVar := sconf.nextVarId
+  match binexpn gconf { sconf with nextVarId := sconf.nextVarId + 1 } symEnv e with
+  | Except.error msg => Except.error msg
+  | Except.ok spec =>
+    -- there can be fewer than c.k bits, but the missing ones (0) must be negated as well
+    let (outBits, nextVarId, f) :=
+      seExprMonoBitwise_aux gconf { sconf with nextVarId := spec.nextVarId }
+        (pad_bits c.k spec.bits) f_calc
+    Except.ok (bitwiseResult sconf symEnv outFFVar
+      { outSymEnv := spec.outSymEnv,
+        nextVarId := nextVarId,
+        f := mkAnd spec.f f,
+        bits := outBits })
+
+-- the result is not bigger than the operands, so it is smaller than p
+def seExprBitwiseAND {c : ZKConfig}
+    (_md : CmdMD)
+    (gconf : GlobalConfig c)
+    (sconf : SymExecConfig c)
+    (symEnv : SymEnv c)
+    (_specs : List (FuncSpec c))
     (e1 e2 : SimpleExpr c)
   : Except String (ExprSpec c) :=
-  Except.error "Not implemented yet"
-  -- match fetch_bin_rep md gconf sconf symEnv e1 with
-  -- | Except.error msg => Except.error msg
-  -- | Except.ok (senv1, bits1, nextId1, f1) =>
-  --   let sconf' := { sconf with nextVarId := nextId1 }
-  --   match fetch_bin_rep md gconf sconf' senv1 e2 with
-  --   | Except.error msg => Except.error msg
-  --   | Except.ok (senv2, bits2, nextId2, f2) =>
-  --     let k := Nat.min bits1.length bits2.length
-  --     let bits := List.range k |>.map (fun i => FFTerm.and (bits1.get! i) (bits2.get! i))
-  --     let f := FFFormula.and f1 f2
-  --     Except.ok { symEnv := senv2, nextVarId := nextId2, bits := bits, formula := f }
-
+  seExprBinBitwise gconf sconf symEnv e1 e2 calc_and (ltP := true)
 
 def seExprBitwiseOR {c : ZKConfig}
-    (md : CmdMD)
+    (_md : CmdMD)
     (gconf : GlobalConfig c)
     (sconf : SymExecConfig c)
     (symEnv : SymEnv c)
-    (specs : List (FuncSpec c))
+    (_specs : List (FuncSpec c))
     (e1 e2 : SimpleExpr c)
   : Except String (ExprSpec c) :=
-  Except.error "Not implemented yet"
+  seExprBinBitwise gconf sconf symEnv e1 e2 calc_or
 
 def seExprBitwiseXOR {c : ZKConfig}
-    (md : CmdMD)
+    (_md : CmdMD)
     (gconf : GlobalConfig c)
     (sconf : SymExecConfig c)
     (symEnv : SymEnv c)
-    (specs : List (FuncSpec c))
+    (_specs : List (FuncSpec c))
     (e1 e2 : SimpleExpr c)
   : Except String (ExprSpec c) :=
-  Except.error "Not implemented yet"
+  seExprBinBitwise gconf sconf symEnv e1 e2 calc_xor
 
 def seExprBitwiseNOT {c : ZKConfig}
-    (md : CmdMD)
+    (_md : CmdMD)
     (gconf : GlobalConfig c)
     (sconf : SymExecConfig c)
     (symEnv : SymEnv c)
-    (specs : List (FuncSpec c))
+    (_specs : List (FuncSpec c))
     (e1 : SimpleExpr c)
   : Except String (ExprSpec c) :=
-  Except.error "Not implemented yet"
+  seExprMonoBitwise gconf sconf symEnv e1 calc_not
 
 def seExprBitwiseSHL {c : ZKConfig}
     (md : CmdMD)

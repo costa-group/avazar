@@ -26,9 +26,8 @@ Together these compose (via `SimpleCmdCorrectness.lean`) into `H_simple_holds`.
 
 Also states `seEvalExpr_correct` -- the `TranslatesExprCorrectly` contract `seEvalExpr` needs to
 satisfy, proved by pure dispatch to each `seExprXXX_correct` (`ArithExprCorrectness.lean`/
-`BoolExprCorrectness.lean`/`BitwiseExprCorrectness.lean`) -- each of those is its own honest
-`sorry`, since every `seExprXXX` is still a permanent `"Not implemented yet"` stub, but no `sorry`
-lives directly in this file.
+`BoolExprCorrectness.lean`/`BitwiseExprCorrectness.lean`). All of them are proved, except those of
+the shifts, which are not implemented yet.
 -/
 
 namespace Corellzk2smt.SymExec.Correctness.AssignmentCorrectness
@@ -164,11 +163,8 @@ theorem seEvalExprConcreteValue_correct {c : ZKConfig} (md : CmdMD) (gconf : Glo
     to be provable in general: the expression-level analogue of `H_simple`/`TranslatesCorrectly`,
     i.e. a `TranslatesExprCorrectly` fact. Pure dispatch on `e`'s shape/operator to the matching
     `seExprXXX_correct` (`ArithExprCorrectness.lean`/`BoolExprCorrectness.lean`/
-    `BitwiseExprCorrectness.lean`), exactly mirroring `seEvalExpr`'s own dispatch -- each of those
-    is still an honest `sorry` (every `seExprXXX` is a permanent `"Not implemented yet"` stub), so
-    no `sorry` lives directly in this proof, but it isn't vacuous either: discharging any one
-    `seExprXXX_correct` immediately upgrades this theorem's coverage of that operator, and once
-    all 24 are real, so is this. -/
+    `BitwiseExprCorrectness.lean`), exactly mirroring `seEvalExpr`'s own dispatch -- all of
+    them are proved, except those of the shifts, which are not implemented yet. -/
 theorem seEvalExpr_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
     (sconf : SymExecConfig c) (md : CmdMD) (e : Expr c) :
     TranslatesExprCorrectly gconf sconf specs
@@ -216,16 +212,11 @@ theorem seEvalExpr_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List
   | .id s =>
       simp only [seEvalExpr]; exact seExprId_correct gconf specs sconf md s
 
-/-- `seEvalExpr` never succeeds on a `.bop` shape *other than* `.add`/`.sub`/`.mul`/`.div`/`.pow`/
-    `.uidiv`/`.uimod`/`.eq`/`.neq`/`.bor`/`.band`/`.lt`/`.gt` today -- every remaining dispatch
-    target (`seExprLeSigned`, ...) is still a permanent `"Not implemented yet"` stub. Scoped
-    away from those thirteen (via the `hop1`-`hop13` hypotheses), unlike an earlier single lemma
-    covering every `Expr` shape: those thirteen dispatch to `seExprAdd`/`seExprSub`/`seExprMul`/
-    `seExprDiv`/`seExprPow`/`seExprUIDiv`/`seExprUIMod`/`seExprEq`/`seExprNeq`/`seExprBor`/
-    `seExprBAnd`/`seExprLtSigned`/`seExprGtSigned`, none of which are stubs anymore, so a lemma
-    claiming `seEvalExpr` *always* fails on `.bop` can no longer cover those cases. This will need
-    to shrink further as each remaining `.bop`/`.uop` operator gets implemented for real. -/
-theorem seEvalExpr_bop_isError {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig c)
+/-- `seEvalExpr` on the bitwise operators (those that are left when the ones of the `hop1`-`hop15`
+    hypotheses are excluded), when it succeeds, does not change the domain of the symbolic
+    environment (it can only add the bits of a variable to it), and its formula does not call any
+    macro. The shifts always fail, they are not implemented yet. -/
+theorem seEvalExpr_bitwise_facts {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig c)
     (sconf : SymExecConfig c) (symEnv : SymEnv c) (specs : List (FuncSpec c))
     (op : BinOp) (hop1 : op ≠ BinOp.add) (hop2 : op ≠ BinOp.sub) (hop3 : op ≠ BinOp.mul)
     (hop4 : op ≠ BinOp.div) (hop5 : op ≠ BinOp.pow) (hop6 : op ≠ BinOp.uidiv)
@@ -234,27 +225,21 @@ theorem seEvalExpr_bop_isError {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig
     (hop13 : op ≠ BinOp.gt) (hop14 : op ≠ BinOp.le) (hop15 : op ≠ BinOp.ge)
     (s1 s2 : SimpleExpr c) (exprSpec : ExprSpec c)
     (heq : seEvalExpr md gconf sconf symEnv specs (Expr.bop op s1 s2) = Except.ok exprSpec) :
-    False := by
-  cases op <;>
-    first
-    | exact absurd rfl hop1
-    | exact absurd rfl hop2
-    | exact absurd rfl hop3
-    | exact absurd rfl hop4
-    | exact absurd rfl hop5
-    | exact absurd rfl hop6
-    | exact absurd rfl hop7
-    | exact absurd rfl hop8
-    | exact absurd rfl hop9
-    | exact absurd rfl hop10
-    | exact absurd rfl hop11
-    | exact absurd rfl hop12
-    | exact absurd rfl hop13
-    | exact absurd rfl hop14
-    | exact absurd rfl hop15
-    | simp [seEvalExpr,
-        seExprBitwiseAND, seExprBitwiseOR,
-        seExprBitwiseXOR, seExprBitwiseSHL, seExprBitwiseSHR] at heq
+    (∀ id, exprSpec.outSymEnv.contains id = symEnv.contains id) ∧
+      ∀ badName, Corellzk2smt.FFConstraints.Lemmas.FormulaNamesBelow exprSpec.f badName := by
+  cases op with
+  | and =>
+      simp only [seEvalExpr, seExprBitwiseAND] at heq
+      exact seExprBinBitwise_facts gconf sconf symEnv s1 s2 _ _ _ (calc_and_ok gconf) exprSpec heq
+  | or =>
+      simp only [seEvalExpr, seExprBitwiseOR] at heq
+      exact seExprBinBitwise_facts gconf sconf symEnv s1 s2 _ _ _ (calc_or_ok gconf) exprSpec heq
+  | xor =>
+      simp only [seEvalExpr, seExprBitwiseXOR] at heq
+      exact seExprBinBitwise_facts gconf sconf symEnv s1 s2 _ _ _ (calc_xor_ok gconf) exprSpec heq
+  | shl => simp [seEvalExpr, seExprBitwiseSHL] at heq
+  | shr => simp [seEvalExpr, seExprBitwiseSHR] at heq
+  | _ => contradiction
 
 /-- `seEvalExpr` on `.bop .bor s1 s2`, when it succeeds, does so via `seExprBor`'s exact defining
     shape -- the condition "both operands are `0`" tied to the fresh var via a term-level `ite`,
@@ -950,14 +935,15 @@ theorem seEvalExpr_bneg_eq {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig c)
           subst heq
           exact ⟨v, fbool, rfl, rfl, rfl, rfl⟩
 
-/-- `seEvalExpr` never succeeds on `.uop .not` today -- `seExprBitwiseNOT` is still a permanent
-    `"Not implemented yet"` stub. -/
-theorem seEvalExpr_not_isError {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig c)
+/-- Mirror of `seEvalExpr_bitwise_facts`, for `.uop .not` -/
+theorem seEvalExpr_not_facts {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig c)
     (sconf : SymExecConfig c) (symEnv : SymEnv c) (specs : List (FuncSpec c))
     (s : SimpleExpr c) (exprSpec : ExprSpec c)
     (heq : seEvalExpr md gconf sconf symEnv specs (Expr.uop UnOp.not s) = Except.ok exprSpec) :
-    False := by
-  simp [seEvalExpr, seExprBitwiseNOT] at heq
+    (∀ id, exprSpec.outSymEnv.contains id = symEnv.contains id) ∧
+      ∀ badName, Corellzk2smt.FFConstraints.Lemmas.FormulaNamesBelow exprSpec.f badName := by
+  simp only [seEvalExpr, seExprBitwiseNOT] at heq
+  exact seExprMonoBitwise_facts gconf sconf symEnv s _ _ (calc_not_ok gconf) exprSpec heq
 
 /-- `seEvalExpr` on `.id s`, when it succeeds, does so via `seExprId`'s exact defining shape --
     output symbolic environment unchanged in both branches of `gconf.sym_exec.new_var_assignment`;
