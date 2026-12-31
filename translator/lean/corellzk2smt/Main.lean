@@ -38,6 +38,7 @@ def buildZKConfig (p : Parsed) : IO ZKConfig := do
   | "g64" => return goldilocks
   | "goldilocks" => return goldilocks
   | "secp256r1" => return secp256r1
+  | "secq256r1" => return secp256r1 -- the name used by the Python scripts
   | "pallas" => return pallas
   | "vesta" => return vesta
   | "bn128" => return bn128
@@ -175,7 +176,7 @@ def corellzk2smtCli : Cmd := `[Cli|
     pp, prettyprint;         "Parse and pretty print the input program."
     se, symbolicexec;        "Perform symbolic execution of the input program."
     zk, zkconfig : String;   "The ZKConfig to use for symbolic execution (f5, f7, f11, g64, \
-    goldilocks, secp256r1, pallas, vesta, bn128, grumpkin, bls12377, bls12381). Default is f11."
+    goldilocks, secp256r1 (or secq256r1), pallas, vesta, bn128, grumpkin, bls12377, bls12381). Default is f11."
     m, main : String;        "The main function for symbolic execution (default: main)"
     o, output : String;      "The output file. If not provided, the standard output is used."
     smt2, smt2_format : String;  "The format of the SMT output (smtlib,json). Default is smtlib."
