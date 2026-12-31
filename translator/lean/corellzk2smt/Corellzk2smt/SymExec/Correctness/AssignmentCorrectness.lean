@@ -26,8 +26,8 @@ Together these compose (via `SimpleCmdCorrectness.lean`) into `H_simple_holds`.
 
 Also states `seEvalExpr_correct` -- the `TranslatesExprCorrectly` contract `seEvalExpr` needs to
 satisfy, proved by pure dispatch to each `seExprXXX_correct` (`ArithExprCorrectness.lean`/
-`BoolExprCorrectness.lean`/`BitwiseExprCorrectness.lean`). All of them are proved, except those of
-the shifts, which are not implemented yet.
+`BoolExprCorrectness.lean`/`BitwiseExprCorrectness.lean`). All of them are proved, except the
+shifts by an amount that is not a constant, which are not implemented yet.
 -/
 
 namespace Corellzk2smt.SymExec.Correctness.AssignmentCorrectness
@@ -164,7 +164,8 @@ theorem seEvalExprConcreteValue_correct {c : ZKConfig} (md : CmdMD) (gconf : Glo
     i.e. a `TranslatesExprCorrectly` fact. Pure dispatch on `e`'s shape/operator to the matching
     `seExprXXX_correct` (`ArithExprCorrectness.lean`/`BoolExprCorrectness.lean`/
     `BitwiseExprCorrectness.lean`), exactly mirroring `seEvalExpr`'s own dispatch -- all of
-    them are proved, except those of the shifts, which are not implemented yet. -/
+    them are proved, except the shifts by an amount that is not a constant, which are not
+    implemented yet. -/
 theorem seEvalExpr_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
     (sconf : SymExecConfig c) (md : CmdMD) (e : Expr c) :
     TranslatesExprCorrectly gconf sconf specs
@@ -215,7 +216,7 @@ theorem seEvalExpr_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List
 /-- `seEvalExpr` on the bitwise operators (those that are left when the ones of the `hop1`-`hop15`
     hypotheses are excluded), when it succeeds, does not change the domain of the symbolic
     environment (it can only add the bits of a variable to it), and its formula does not call any
-    macro. The shifts always fail, they are not implemented yet. -/
+    macro. -/
 theorem seEvalExpr_bitwise_facts {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig c)
     (sconf : SymExecConfig c) (symEnv : SymEnv c) (specs : List (FuncSpec c))
     (op : BinOp) (hop1 : op ≠ BinOp.add) (hop2 : op ≠ BinOp.sub) (hop3 : op ≠ BinOp.mul)
@@ -237,8 +238,12 @@ theorem seEvalExpr_bitwise_facts {c : ZKConfig} (md : CmdMD) (gconf : GlobalConf
   | xor =>
       simp only [seEvalExpr, seExprBitwiseXOR] at heq
       exact seExprBinBitwise_facts gconf sconf symEnv s1 s2 _ _ _ (calc_xor_ok gconf) exprSpec heq
-  | shl => simp [seEvalExpr, seExprBitwiseSHL] at heq
-  | shr => simp [seEvalExpr, seExprBitwiseSHR] at heq
+  | shl =>
+      simp only [seEvalExpr] at heq
+      exact seExprBitwiseSHL_facts gconf specs sconf md symEnv s1 s2 exprSpec heq
+  | shr =>
+      simp only [seEvalExpr] at heq
+      exact seExprBitwiseSHR_facts gconf specs sconf md symEnv s1 s2 exprSpec heq
   | _ => contradiction
 
 /-- `seEvalExpr` on `.bop .bor s1 s2`, when it succeeds, does so via `seExprBor`'s exact defining

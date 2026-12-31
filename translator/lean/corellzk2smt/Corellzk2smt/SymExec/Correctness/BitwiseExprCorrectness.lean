@@ -13,9 +13,11 @@ concrete `Expr`-level counterparts. The parts of the proof are:
 - `bitwiseResult_correct` -- the last step, for any operation whose bits are computed correctly.
 - `seExprBinBitwise_correct`/`seExprMonoBitwise_correct` -- any operation that works bit by bit,
   they are used for `and`, `or`, `xor` and `not`.
+- `seExprBitwiseConstShift_correct` -- shifts by a constant, where the bits only change position.
 
-The shifts are not implemented yet, and the corresponding theorems are left as `sorry`: they always
-fail, so the statements hold trivially, but proving them in this way would hide what is missing.
+The shifts by an amount that is not a constant are not implemented yet, and the corresponding
+theorems are left as `sorry`: they always fail, so the statements hold trivially, but proving them
+in this way would hide what is missing.
 -/
 
 namespace Corellzk2smt.SymExec.Correctness.BitwiseExprCorrectness
@@ -1637,6 +1639,165 @@ theorem seExprBitwiseNOT_correct {c : ZKConfig} (gconf : GlobalConfig c)
   simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr]
   cases h1 : evalSimpleExprToFFValue env e1 <;> simp
 
+-- ---------------------------------------------------------------------------
+-- Shifts by a constant
+-- ---------------------------------------------------------------------------
+
+/-- `f_shift` moves the bits as `shiftB` does, for any type of bits. -/
+structure ShiftOk (c : ZKConfig) (f_shift : Bits → Bits) (shiftB : List Bool → List Bool) :
+    Prop where
+  length : ∀ bits, bits.length ≤ c.k → (f_shift bits).length ≤ c.k
+  vars : ∀ bits m, Bit.var m ∈ f_shift bits → Bit.var m ∈ bits
+  matches_ : ∀ (a : Assignment c) bits bs, List.Forall₂ (bitMatches a) bits bs →
+    List.Forall₂ (bitMatches a) (f_shift bits) (shiftB bs)
+
+theorem forall₂_replicate_false {c : ZKConfig} (a : Assignment c) (n : Nat) :
+    List.Forall₂ (bitMatches a) (List.replicate n (Bit.const false))
+      (List.replicate n false) := by
+  induction n with
+  | zero => exact List.Forall₂.nil
+  | succ n ih => exact List.Forall₂.cons rfl ih
+
+theorem shl_bits_ok (c : ZKConfig) (n : Nat) :
+    ShiftOk c (shl_bits c n)
+      (fun bs => List.replicate (min n c.k) false ++ bs.take (c.k - n)) where
+  length bits _ := by
+    simp only [shl_bits, List.length_append, List.length_replicate, List.length_take]; omega
+  vars bits m hm := by
+    simp only [shl_bits, List.mem_append, List.mem_replicate, reduceCtorEq, and_false,
+      false_or] at hm
+    exact List.mem_of_mem_take hm
+  matches_ a bits bs h := List.rel_append (forall₂_replicate_false a _) (List.forall₂_take _ h)
+
+theorem shr_bits_ok {c : ZKConfig} (n : Nat) :
+    ShiftOk c (shr_bits n) (fun bs => bs.drop n) where
+  length bits h := by simp only [shr_bits, List.length_drop]; omega
+  vars bits m hm := List.mem_of_mem_drop hm
+  matches_ a bits bs h := List.forall₂_drop _ h
+
+theorem evalShl_bits {c : ZKConfig} (v v2 : FF c) (bs : List Bool) (h : bitsToNat bs = v.val) :
+    (bitsToNat (List.replicate (min v2.val c.k) false ++ bs.take (c.k - v2.val)) : FF c) =
+      evalShl v v2 ∧ (false = true →
+      bitsToNat (List.replicate (min v2.val c.k) false ++ bs.take (c.k - v2.val)) < c.p) := by
+  refine ⟨?_, fun h => absurd h (by simp)⟩
+  simp only [evalShl, BitVec.toNat_shiftLeft, toNat_ofNat_val]
+  congr 1
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [Nat.testBit_mod_two_pow, Nat.testBit_shiftLeft, ← h, bitsToNat_testBit, bitsToNat_testBit]
+  simp only [List.getD_eq_getElem?_getD]
+  generalize v2.val = n
+  by_cases h1 : i < c.k
+  · by_cases h2 : i < n
+    · have h3 : ¬ n ≤ i := by omega
+      rw [List.getElem?_append_left (by simp only [List.length_replicate]; omega)]
+      simp [List.getElem?_replicate, h1, h2, h3]
+    · have h3 : min n c.k = n := by omega
+      rw [List.getElem?_append_right (by simp only [List.length_replicate]; omega),
+        List.getElem?_take_of_lt (by simp only [List.length_replicate]; omega)]
+      have h4 : n ≤ i := by omega
+      simp [h1, h3, h4]
+  · rw [List.getElem?_eq_none]
+    · simp [h1]
+    · simp only [List.length_append, List.length_replicate, List.length_take]; omega
+
+theorem evalShr_bits {c : ZKConfig} (v v2 : FF c) (bs : List Bool) (h : bitsToNat bs = v.val) :
+    (bitsToNat (bs.drop v2.val) : FF c) = evalShr v v2 ∧
+      (true = true → bitsToNat (bs.drop v2.val) < c.p) := by
+  have hn : bitsToNat (bs.drop v2.val) = v.val >>> v2.val := by
+    apply Nat.eq_of_testBit_eq
+    intro i
+    rw [Nat.testBit_shiftRight, ← h, bitsToNat_testBit, bitsToNat_testBit]
+    simp only [List.getD_eq_getElem?_getD, List.getElem?_drop]
+  constructor
+  · simp only [evalShr, BitVec.toNat_ushiftRight, toNat_ofNat_val, hn]
+  · intro _
+    rw [hn]
+    exact lt_of_le_of_lt (Nat.shiftRight_le _ _) (ZMod.val_lt v)
+
+theorem seExprBitwiseConstShift_facts {c : ZKConfig} (gconf : GlobalConfig c)
+    (sconf : SymExecConfig c) (symEnv : SymEnv c) (e1 : SimpleExpr c) (f_shift : Bits → Bits)
+    (ltP : Bool) (espec : ExprSpec c)
+    (heq : seExprBitwiseConstShift gconf sconf symEnv e1 f_shift ltP = Except.ok espec) :
+    (∀ id, espec.outSymEnv.contains id = symEnv.contains id) ∧
+      ∀ badName, FormulaNamesBelow espec.f badName := by
+  simp only [seExprBitwiseConstShift] at heq
+  cases h1 : binexpn gconf { sconf with nextVarId := sconf.nextVarId + 1 } symEnv e1 with
+  | error msg => rw [h1] at heq; simp at heq
+  | ok spec =>
+  rw [h1] at heq
+  simp only [Except.ok.injEq] at heq
+  have ok1 := binexpn_ok gconf _ symEnv e1 spec h1
+  subst heq
+  exact bitwiseResult_facts _ _ _ _ _ ok1.domain ok1.vars.names
+
+/-- Correctness of the shifts by a constant `v2`, which is the value of `e2`. The conclusion is that
+    of `TranslatesExprCorrectly`, for a symbolic environment in which `e2` is a constant. -/
+theorem seExprBitwiseConstShift_correct {c : ZKConfig} (gconf : GlobalConfig c)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (symEnv : SymEnv c)
+    (e1 e2 : SimpleExpr c) (v2 : FF c)
+    (h2 : tryEvalSimpleExprToFFValue symEnv e2 = Except.ok v2)
+    (f_shift : Bits → Bits) (ltP : Bool) (shiftB : List Bool → List Bool)
+    (hshift : ShiftOk c f_shift shiftB) (evalOp : FF c → FF c → FF c)
+    (hval : ∀ (v : FF c) (bs : List Bool), bitsToNat bs = v.val →
+      (bitsToNat (shiftB bs) : FF c) = evalOp v v2 ∧ (ltP = true → bitsToNat (shiftB bs) < c.p))
+    (concrete : Env c → Except String (FF c))
+    (hconcrete : ∀ env val, concrete env = Except.ok val ↔ ∃ v1 v2,
+      evalSimpleExprToFFValue env e1 = Except.ok v1 ∧
+      evalSimpleExprToFFValue env e2 = Except.ok v2 ∧ evalOp v1 v2 = val)
+    (hbelow : varSetBelow (symEnvVars symEnv) sconf.nextVarId) (espec : ExprSpec c)
+    (heq : seExprBitwiseConstShift gconf sconf symEnv e1 f_shift ltP = Except.ok espec) :
+    sconf.nextVarId ≤ espec.nextVarId ∧
+      (∀ v ∈ simpleValVars espec.result, v ∈ symEnvVars symEnv ∨ v ∈ exprSpecVars espec) ∧
+      (∀ v ∈ exprSpecVars espec, v ∈ symEnvVars symEnv ∨ sconf.nextVarId ≤ varIndex v) ∧
+      varSetBelow (exprSpecVars espec) espec.nextVarId ∧
+      varSetBelow (symEnvVars espec.outSymEnv) espec.nextVarId ∧
+      (∀ v ∈ symEnvVars espec.outSymEnv, v ∈ symEnvVars symEnv ∨ sconf.nextVarId ≤ varIndex v) ∧
+      TranslatesExprCorrectly_soundness gconf specs symEnv espec concrete ∧
+      TranslatesExprCorrectly_completeness gconf specs symEnv espec concrete := by
+  simp only [seExprBitwiseConstShift] at heq
+  cases h1 : binexpn gconf { sconf with nextVarId := sconf.nextVarId + 1 } symEnv e1 with
+  | error msg => rw [h1] at heq; simp at heq
+  | ok spec =>
+  rw [h1] at heq
+  simp only [Except.ok.injEq] at heq
+  have ok1 := binexpn_ok gconf _ symEnv e1 spec h1
+  simp only at ok1
+  have hbelow1 : varSetBelow (symEnvVars symEnv) (sconf.nextVarId + 1) :=
+    fun v hv => Nat.lt_succ_of_lt (hbelow v hv)
+  refine bitwiseResult_correct gconf specs sconf symEnv { spec with bits := f_shift spec.bits } ltP
+    concrete hbelow ?_ ok1.envVars ?_ ?_ espec heq
+  · exact { ok1.vars with bits := fun m hm => ok1.vars.bits m (hshift.vars _ m hm) }
+  · intro env val hv
+    obtain ⟨v1, v2', hv1, hv2, hv3⟩ := (hconcrete env val).mp hv
+    have hstep : ∀ a : Assignment c, EnvMatches a symEnv env →
+        StepOk gconf (macrosOf specs) (sconf.nextVarId + 1) spec.f
+          (fun a => EnvMatches a symEnv env)
+          (fun a => EnvMatches a spec.outSymEnv env ∧
+            resultBits ltP (f_shift spec.bits) val a) := by
+      intro a ha
+      have h3 := tryEvalSimpleExprToFFValue_correct symEnv e2 env a v2 ha h2
+      rw [hv2] at h3
+      injection h3 with h3
+      subst h3
+      refine (ok1.step (macrosOf specs) env v1 hbelow1 hv1).imp (fun _ h => h) ?_
+      rintro a ⟨ha, hk, bs, h4, h5⟩
+      obtain ⟨h6, h7⟩ := hval v1 bs h5
+      exact ⟨ha, hshift.length _ hk, _, hshift.matches_ a _ _ h4, h6.trans hv3, h7⟩
+    exact ⟨fun a ha => (hstep a ha).sound a ha, fun a ha => (hstep a ha).complete a ha⟩
+  · intro env a ha
+    obtain ⟨v1, hv1⟩ := ok1.defined env a ha
+    exact ⟨_, (hconcrete env _).mpr
+      ⟨v1, v2, hv1, tryEvalSimpleExprToFFValue_correct symEnv e2 env a v2 ha h2, rfl⟩⟩
+
+theorem seExprBitwiseSHLNonConstShift_correct {c : ZKConfig} (gconf : GlobalConfig c)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (e1 e2 : SimpleExpr c) :
+    TranslatesExprCorrectly gconf sconf specs
+      (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
+        (Expr.bop BinOp.shl e1 e2))
+      (fun symEnv => seExprBitwiseSHLNonConstShift gconf sconf symEnv e1 e2) := by
+  sorry
+
 theorem seExprBitwiseSHL_correct {c : ZKConfig} (gconf : GlobalConfig c)
     (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD)
     (e1 e2 : SimpleExpr c) :
@@ -1644,6 +1805,38 @@ theorem seExprBitwiseSHL_correct {c : ZKConfig} (gconf : GlobalConfig c)
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.shl e1 e2))
       (fun symEnv => seExprBitwiseSHL md gconf sconf symEnv specs e1 e2) := by
+  intro symEnv hbelow espec heq
+  simp only [seExprBitwiseSHL] at heq
+  cases h2 : tryEvalSimpleExprToFFValue symEnv e2 with
+  | error msg =>
+      rw [h2] at heq
+      exact seExprBitwiseSHLNonConstShift_correct gconf specs sconf e1 e2 symEnv hbelow espec heq
+  | ok v2 =>
+      rw [h2] at heq
+      exact seExprBitwiseConstShift_correct gconf specs sconf symEnv e1 e2 v2 h2 _ false _
+        (shl_bits_ok c v2.val) evalShl (fun v bs => evalShl_bits v v2 bs) _
+        (evalExpr_bop_ok_iff BinOp.shl evalShl e1 e2 (fun env v1 v2 h1 h2 => by
+          simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, h1, h2]))
+        hbelow espec heq
+
+/-- Mirror of `seExprBinBitwise_facts` -/
+theorem seExprBitwiseSHL_facts {c : ZKConfig} (gconf : GlobalConfig c)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD) (symEnv : SymEnv c)
+    (e1 e2 : SimpleExpr c) (espec : ExprSpec c)
+    (heq : seExprBitwiseSHL md gconf sconf symEnv specs e1 e2 = Except.ok espec) :
+    (∀ id, espec.outSymEnv.contains id = symEnv.contains id) ∧
+      ∀ badName, FormulaNamesBelow espec.f badName := by
+  simp only [seExprBitwiseSHL] at heq
+  split at heq
+  · simp [seExprBitwiseSHLNonConstShift] at heq
+  · exact seExprBitwiseConstShift_facts gconf sconf symEnv e1 _ _ espec heq
+
+theorem seExprBitwiseSHRNonConstShift_correct {c : ZKConfig} (gconf : GlobalConfig c)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (e1 e2 : SimpleExpr c) :
+    TranslatesExprCorrectly gconf sconf specs
+      (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
+        (Expr.bop BinOp.shr e1 e2))
+      (fun symEnv => seExprBitwiseSHRNonConstShift gconf sconf symEnv e1 e2) := by
   sorry
 
 theorem seExprBitwiseSHR_correct {c : ZKConfig} (gconf : GlobalConfig c)
@@ -1653,6 +1846,30 @@ theorem seExprBitwiseSHR_correct {c : ZKConfig} (gconf : GlobalConfig c)
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.shr e1 e2))
       (fun symEnv => seExprBitwiseSHR md gconf sconf symEnv specs e1 e2) := by
-  sorry
+  intro symEnv hbelow espec heq
+  simp only [seExprBitwiseSHR] at heq
+  cases h2 : tryEvalSimpleExprToFFValue symEnv e2 with
+  | error msg =>
+      rw [h2] at heq
+      exact seExprBitwiseSHRNonConstShift_correct gconf specs sconf e1 e2 symEnv hbelow espec heq
+  | ok v2 =>
+      rw [h2] at heq
+      exact seExprBitwiseConstShift_correct gconf specs sconf symEnv e1 e2 v2 h2 _ true _
+        (shr_bits_ok v2.val) evalShr (fun v bs => evalShr_bits v v2 bs) _
+        (evalExpr_bop_ok_iff BinOp.shr evalShr e1 e2 (fun env v1 v2 h1 h2 => by
+          simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, h1, h2]))
+        hbelow espec heq
+
+/-- Mirror of `seExprBinBitwise_facts` -/
+theorem seExprBitwiseSHR_facts {c : ZKConfig} (gconf : GlobalConfig c)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD) (symEnv : SymEnv c)
+    (e1 e2 : SimpleExpr c) (espec : ExprSpec c)
+    (heq : seExprBitwiseSHR md gconf sconf symEnv specs e1 e2 = Except.ok espec) :
+    (∀ id, espec.outSymEnv.contains id = symEnv.contains id) ∧
+      ∀ badName, FormulaNamesBelow espec.f badName := by
+  simp only [seExprBitwiseSHR] at heq
+  split at heq
+  · simp [seExprBitwiseSHRNonConstShift] at heq
+  · exact seExprBitwiseConstShift_facts gconf sconf symEnv e1 _ _ espec heq
 
 end Corellzk2smt.SymExec.Correctness.BitwiseExprCorrectness

@@ -13,7 +13,7 @@ dispatched to from `seEvalExpr` (`SymExec/Assignment.lean`). The case where all 
 constants is already handled by `seEvalAssignmentConst` (`Assignment.lean`). In the general case the
 operands are expanded to bits (`SymExec/BinaryExpansion.lean`), and whatever can be evaluated is
 evaluated: a bit of the result is a new variable only when it cannot be a constant or a bit of an
-operand. The shifts are not implemented yet.
+operand. The shifts by an amount that is not a constant are not implemented yet.
 -/
 
 namespace Corellzk2smt.SymExec.BigStep
@@ -232,24 +232,76 @@ def seExprBitwiseNOT {c : ZKConfig}
   : Except String (ExprSpec c) :=
   seExprMonoBitwise gconf sconf symEnv e1 calc_not
 
-def seExprBitwiseSHL {c : ZKConfig}
-    (md : CmdMD)
-    (gconf : GlobalConfig c)
-    (sconf : SymExecConfig c)
-    (symEnv : SymEnv c)
-    (specs : List (FuncSpec c))
-    (e1 e2 : SimpleExpr c)
-  : Except String (ExprSpec c) :=
-  Except.error "Not implemented yet"
+/- SHIFTS
 
-def seExprBitwiseSHR {c : ZKConfig}
-    (md : CmdMD)
+The least significant bit is the first one in the list. When the shift amount is a constant, the
+bits of the result are those of the first operand in other positions, so there is no need for new
+variables. When it is greater than or equal to c.k all the bits are 0, and then the result is the
+constant 0 (see bitwiseResult).
+-/
+
+/- Add n zeros at the beginning, and keep only the bits that still fit in c.k bits. There can be
+   fewer than c.k bits. We use the minimum because n can be any value of the field. -/
+def shl_bits (c : ZKConfig) (n : Nat) (bits : Bits) : Bits :=
+  List.replicate (min n c.k) (Bit.const false) ++ bits.take (c.k - n)
+
+/- Remove the first n bits -/
+def shr_bits (n : Nat) (bits : Bits) : Bits := bits.drop n
+
+/- Shift by a constant, f_shift computes the bits of the result from those of e1 -/
+def seExprBitwiseConstShift {c : ZKConfig}
     (gconf : GlobalConfig c)
     (sconf : SymExecConfig c)
     (symEnv : SymEnv c)
-    (specs : List (FuncSpec c))
+    (e1 : SimpleExpr c)
+    (f_shift : Bits → Bits)
+    (ltP : Bool := false)
+  : Except String (ExprSpec c) :=
+  let outFFVar := sconf.nextVarId
+  match binexpn gconf { sconf with nextVarId := sconf.nextVarId + 1 } symEnv e1 with
+  | Except.error msg => Except.error msg
+  | Except.ok spec =>
+    Except.ok (bitwiseResult sconf symEnv outFFVar { spec with bits := f_shift spec.bits } ltP)
+
+def seExprBitwiseSHLNonConstShift {c : ZKConfig}
+    (_gconf : GlobalConfig c)
+    (_sconf : SymExecConfig c)
+    (_symEnv : SymEnv c)
+    (_e1 _e2 : SimpleExpr c)
+  : Except String (ExprSpec c) :=
+  Except.error "Shift left by an amount that is not a constant is not implemented yet"
+
+def seExprBitwiseSHL {c : ZKConfig}
+    (_md : CmdMD)
+    (gconf : GlobalConfig c)
+    (sconf : SymExecConfig c)
+    (symEnv : SymEnv c)
+    (_specs : List (FuncSpec c))
     (e1 e2 : SimpleExpr c)
   : Except String (ExprSpec c) :=
-  Except.error "Not implemented yet"
+  match tryEvalSimpleExprToFFValue symEnv e2 with
+  | Except.error _ => seExprBitwiseSHLNonConstShift gconf sconf symEnv e1 e2
+  | Except.ok v2 => seExprBitwiseConstShift gconf sconf symEnv e1 (shl_bits c v2.val)
+
+def seExprBitwiseSHRNonConstShift {c : ZKConfig}
+    (_gconf : GlobalConfig c)
+    (_sconf : SymExecConfig c)
+    (_symEnv : SymEnv c)
+    (_e1 _e2 : SimpleExpr c)
+  : Except String (ExprSpec c) :=
+  Except.error "Shift right by an amount that is not a constant is not implemented yet"
+
+-- the result is not bigger than the first operand, so it is smaller than p
+def seExprBitwiseSHR {c : ZKConfig}
+    (_md : CmdMD)
+    (gconf : GlobalConfig c)
+    (sconf : SymExecConfig c)
+    (symEnv : SymEnv c)
+    (_specs : List (FuncSpec c))
+    (e1 e2 : SimpleExpr c)
+  : Except String (ExprSpec c) :=
+  match tryEvalSimpleExprToFFValue symEnv e2 with
+  | Except.error _ => seExprBitwiseSHRNonConstShift gconf sconf symEnv e1 e2
+  | Except.ok v2 => seExprBitwiseConstShift gconf sconf symEnv e1 (shr_bits v2.val) (ltP := true)
 
 end Corellzk2smt.SymExec.BigStep
