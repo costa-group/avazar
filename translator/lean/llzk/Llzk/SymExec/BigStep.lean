@@ -413,7 +413,6 @@ def seFuncCall {c : ZKConfig}
     let (func, _) ← Llzk.Language.Core.Syntax.AST.fetchFunc p fname
     match func with
     | .mk fmd _ =>
-      dbg_trace s!"Executing function {fname} {fmd.no_sym_exec}"
       if fmd.no_sym_exec then
         seFuncCallConcrete cfg globals md symEnv specs p fname args outs
       else
