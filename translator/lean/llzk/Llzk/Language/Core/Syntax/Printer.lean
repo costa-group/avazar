@@ -18,7 +18,7 @@ def getIndent (level : Nat) (spl : Nat := 2) : String :=
 def formatSexpr {c : ZKConfig} (s : SimpleExpr c) : String :=
   match s with
   | .var varName => s!"{varName}"
-  | .val val => s!"{val}"
+  | .val _ orig_val => s!"{orig_val}"
 
 -- register ToString instance for SimpleExpr
 instance {c : ZKConfig} : ToString (SimpleExpr c) where

@@ -121,7 +121,15 @@ def evalSimpleExprToFF {c : ZKConfig} (st : State c) (s : SimpleExpr c) : Except
     | Except.ok (Value.scalar v) => Except.ok v
     | Except.ok (Value.array _) => Except.error s!"Variable '{id}' is an array, expected scalar"
     | Except.error err => Except.error err
-  | .val v => Except.ok v
+  | .val v _ => Except.ok (v : FF c)
+
+def evalSimpleExprToInt {c : ZKConfig} (st : State c) (s : SimpleExpr c) : Except String Int :=
+  match s with
+  | .var id => match getVar st.vars id with
+    | Except.ok (Value.scalar v) => Except.ok v.val
+    | Except.ok (Value.array _) => Except.error s!"Variable '{id}' is an array, expected scalar"
+    | Except.error err => Except.error err
+  | .val _ v => Except.ok v
 
 /- A function for evaluating constant simple expressions -/
 def evalConstSimpleExpr {c : ZKConfig}
@@ -135,7 +143,7 @@ def evalSimpleExprToValue {c : ZKConfig}
     (st : State c) (s : SimpleExpr c) : Except String (Value c) := do
   match s with
   | .var id => getVar st.vars id
-  | .val v => Except.ok (Value.scalar v)
+  | .val v _=> Except.ok (Value.scalar v)
 
 def evalSimpleExprsToValue {c : ZKConfig}
     (st : State c) (l : List (SimpleExpr c)) : Except String (List (Value c)) := do
@@ -200,15 +208,17 @@ def evalPow {c : ZKConfig} (v1 v2 : FF c) : FF c :=
   let exponent := v2.val
   (base ^ exponent : FF c)
 
-def evalUidiv {c : ZKConfig} (v1 v2 : FF c) : FF c :=
-  let base := v1.val
-  let divisor := v2.val
-  (base / divisor : FF c)
+def evalUidiv {c : ZKConfig} (v1 v2 : Int) : FF c :=
+  let base := v1
+  let divisor := v2
+  let res := base / divisor
+  (res : FF c)
 
-def evalUimod {c : ZKConfig} (v1 v2 : FF c) : FF c :=
-  let base := v1.val
-  let divisor := v2.val
-  (base % divisor : FF c)
+def evalUimod {c : ZKConfig} (v1 v2 : Int) : FF c :=
+  let base := v1
+  let divisor := v2
+  let res := base % divisor
+  (res : FF c)
 
 /- Bitwise -/
 def evalShl {c : ZKConfig} (v1 v2 : FF c) : FF c :=
@@ -305,14 +315,16 @@ def evalExpr {c : ZKConfig} (st : State c) (e : Expr c) : Except String (FF c) :
   | .bop op s1 s2 => do
       let val1 ← evalSimpleExprToFF st s1
       let val2 ← evalSimpleExprToFF st s2
+      let val1int ← evalSimpleExprToInt st s1
+      let val2int ← evalSimpleExprToInt st s2
       match op with
       | .add => Except.ok (evalAdd val1 val2)
       | .sub => Except.ok (evalSub val1 val2)
       | .mul => Except.ok (evalMul val1 val2)
       | .div => Except.ok (evalDiv val1 val2)
       | .pow => Except.ok (evalPow val1 val2)
-      | .uidiv => Except.ok (evalUidiv val1 val2)
-      | .uimod => Except.ok (evalUimod val1 val2)
+      | .uidiv => Except.ok (evalUidiv val1.val val2.val)
+      | .uimod => Except.ok (evalUimod val1int val2int)
       | .shl => Except.ok (evalShl val1 val2)
       | .shr => Except.ok (evalShr val1 val2)
       | .and => Except.ok (evalAnd val1 val2)

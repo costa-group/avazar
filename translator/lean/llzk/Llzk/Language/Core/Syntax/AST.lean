@@ -63,7 +63,7 @@ structure ProgMD where
 /- A simple expression is either a variable or a finite field value -/
 inductive SimpleExpr (c : ZKConfig) where
   | var (name : VarID) : SimpleExpr c   -- variable
-  | val (val : FF c) : SimpleExpr c     -- FF value
+  | val (val : FF c) (orig_val: Int): SimpleExpr c     -- original integer value before conversion to FF
   deriving Repr, BEq, Inhabited
 
 

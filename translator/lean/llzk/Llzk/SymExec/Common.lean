@@ -22,7 +22,18 @@ def simpleExprToFF {c : ZKConfig}
     | Except.ok (SymValue.ffVar (SymFFVar.var _)) => Except.error s!"Variable '{id}' is a symbolic"
     | Except.ok (SymValue.ffArray _) => Except.error s!"Variable '{id}' is an array"
     | Except.error err => Except.error err
-  | .val v => Except.ok v
+  | .val v _ => Except.ok v
+
+def simpleExprToInt {c : ZKConfig}
+  (senv : SymEnv c) (s : SimpleExpr c)
+  : Except String Int :=
+  match s with
+  | .var id => match getVar senv id with
+    | Except.ok (SymValue.ffVar (SymFFVar.const v)) => Except.ok v.val
+    | Except.ok (SymValue.ffVar (SymFFVar.var _)) => Except.error s!"Variable '{id}' is a symbolic"
+    | Except.ok (SymValue.ffArray _) => Except.error s!"Variable '{id}' is an array"
+    | Except.error err => Except.error err
+  | .val _ v => Except.ok v
 
 def simpleExprToSymFFVar {c : ZKConfig}
   (senv : SymEnv c) (s : SimpleExpr c)
@@ -32,7 +43,7 @@ def simpleExprToSymFFVar {c : ZKConfig}
     | Except.ok (SymValue.ffVar v) => Except.ok v
     | Except.ok (SymValue.ffArray _) => Except.error s!"Variable '{id}' is an array"
     | Except.error err => Except.error err
-  | .val v => Except.ok (SymFFVar.const v)
+  | .val v _=> Except.ok (SymFFVar.const v)
 
 def simpleExprToTerm {c : ZKConfig}
   (senv : SymEnv c) (s : SimpleExpr c)
@@ -43,7 +54,7 @@ def simpleExprToTerm {c : ZKConfig}
     | Except.ok (SymValue.ffVar (SymFFVar.var v)) => Except.ok (FFTerm.var v.var)
     | Except.ok (SymValue.ffArray _) => Except.error s!"Variable '{id}' is an array"
     | Except.error err => Except.error err
-  | .val v => Except.ok (.val v)
+  | .val v _ => Except.ok (.val v)
 
 def symVarToTerm {c : ZKConfig} (v : SymFFVar c) : FFTerm c :=
   match v with

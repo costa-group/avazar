@@ -181,14 +181,17 @@ def removeUselessCmd {c : ZKConfig} (i : ComWithMD c)
           let body' := removeUselessCmds body outFix
           -- the loop is useless if the body is empty after removing
           -- useless commands, or if it executes 0 times
-          match body', rep == .val 0 with
+          let zeroIter := match rep with
+            | .val x _ => x == 0
+            | _ => false
+          match body', zeroIter with
           | [], _ | _, true => none
           | _, false =>
               -- if `rep` is a variable it may be 0, and then every variable
               -- in `out` flows through the loop unchanged
               let liveInBody := getCmdsLiveIn body' outFix
               let liveInBody := match rep with
-                | .val _ => liveInBody
+                | .val _ _ => liveInBody
                 | .var _ => liveInBody.union out
               let liveIn := addUsedVarsSimpleExpr liveInBody rep
               let cmd' := Com.loop_exp rep body'

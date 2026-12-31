@@ -90,16 +90,16 @@ def parseSimpleExpr {c : ZKConfig} : ParserM (SimpleExpr c):= do
     let tk ← advance
     match tk.token with
     | Token.number n =>
-      if hasMinus then
-        return SimpleExpr.val (-n.toInt!)
-      else
-        return SimpleExpr.val n.toInt!
+      let intValue := -n.toInt!
+      return SimpleExpr.val intValue intValue
     | _ => throw (IO.userError s!"Expected a number after '-', got {tk.token}")
   else
     let tk ← advance
     match tk.token with
     | Token.ident v => return SimpleExpr.var v
-    | Token.number n => return SimpleExpr.val n.toInt!
+    | Token.number n =>
+        let intValue := n.toInt!
+        return SimpleExpr.val intValue intValue
     | _ => throw (IO.userError s!"Expected a simple expression, got {tk.token}")
 
 def parseExpr {c : ZKConfig} : ParserM (Expr c) := do

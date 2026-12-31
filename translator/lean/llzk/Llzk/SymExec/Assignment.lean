@@ -23,14 +23,16 @@ def evalExpr {c : ZKConfig}
   | .bop op op1 op2 =>
     let v1 ← simpleExprToFF senv op1
     let v2 ← simpleExprToFF senv op2
+    let v1int ← simpleExprToInt senv op1
+    let v2int ← simpleExprToInt senv op2
     match op with
     | .add => Except.ok (SymFFVar.const (evalAdd v1 v2))
     | .sub => Except.ok (SymFFVar.const (evalSub v1 v2))
     | .mul => Except.ok (SymFFVar.const (evalMul v1 v2))
     | .div => Except.ok (SymFFVar.const (evalDiv v1 v2))
     | .pow => Except.ok (SymFFVar.const (evalPow v1 v2))
-    | .uidiv => Except.ok (SymFFVar.const (evalUidiv v1 v2))
-    | .uimod => Except.ok (SymFFVar.const (evalUimod v1 v2))
+    | .uidiv => Except.ok (SymFFVar.const (evalUidiv v1int v2int))
+    | .uimod => Except.ok (SymFFVar.const (evalUimod v1int v2int))
     | .shl => Except.ok (SymFFVar.const (evalShl v1 v2))
     | .shr => Except.ok (SymFFVar.const (evalShr v1 v2))
     | .and => Except.ok (SymFFVar.const (evalAnd v1 v2))

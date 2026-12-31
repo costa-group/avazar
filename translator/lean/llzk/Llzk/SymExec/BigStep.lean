@@ -246,7 +246,7 @@ def simplExpsToMacroParams' {c : ZKConfig}
                      | SimpleExpr.var id =>
                        let param ← getVar symEnv id
                        pure (symValueToMacroParam acc param)
-                     | SimpleExpr.val c => pure ((.ff c)::acc)
+                     | SimpleExpr.val c _ => pure ((.ff c)::acc)
      simplExpsToMacroParams' symEnv accm' exps'
 
 def simplExpsToMacroParams {c : ZKConfig}
@@ -318,7 +318,7 @@ def extract_concrete_arg {c : ZKConfig}
           | SymFFVar.const value => return value
         )
         return (Value.array concrete_vals.toArray)
-  | SimpleExpr.val v => return (Value.scalar v)
+  | SimpleExpr.val v _=> return (Value.scalar v)
 
 def extract_concrete_args {c : ZKConfig}
     (cfg : SymExecConfig c)
@@ -509,7 +509,7 @@ def genVarsInfo {c : ZKConfig} (cmd : ComWithMD c) (inSymEnv outSymEnv : SymEnv 
         let args' := args.foldl (fun acc arg =>
                       match arg with
                       | SimpleExpr.var id => id :: acc
-                      | SimpleExpr.val _ => acc
+                      | SimpleExpr.val _ _ => acc
                 ) []
         some (symEnvToMacroVarsInfo' inSymEnv args', symEnvToMacroVarsInfo' outSymEnv outs)
       | _ => none

@@ -130,7 +130,7 @@ def addLivenessCmd {c : ZKConfig} (i : ComWithMD c) (out : VarIDSet) :=
           let body'' := addLivenessCmds body (liveIn.union out)
           let liveIn' := getCmdsLiveIn body'' (liveIn.union out)
           let liveIn' := match rep with
-            | .val v => if v == 0 then liveIn'.union out else liveIn'
+            | .val v _ => if v == 0 then liveIn'.union out else liveIn'
             | .var _ => liveIn'.union out
           let liveIn'' := addUsedVarsSimpleExpr liveIn' rep
           let cmd' := Com.loop_exp rep body''

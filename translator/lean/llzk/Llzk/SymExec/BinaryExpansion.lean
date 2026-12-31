@@ -146,7 +146,7 @@ def binexpn {c : ZKConfig}
         binexpn_var cfg md senv id v
     | Except.ok (SymValue.ffArray _) => Except.error s!"Variable '{id}' is an array"
     | Except.error err => Except.error err
-  | .val v => binexpn_const cfg md senv v
+  | .val v _ => binexpn_const cfg md senv v
 
 
 
