@@ -1,0 +1,8 @@
+def foo(x:ff,y:ff) -> z:ff {
+  c = bool.gt x y
+  assert c
+  z = felt.sub x y
+}
+
+def main() {
+}

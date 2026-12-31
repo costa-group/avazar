@@ -1,0 +1,20 @@
+def shr_const_test(x:ff) -> z:ff {
+  w = 3
+  z = bit.shr x w
+}
+
+def shl_const_test(x:ff) -> z:ff {
+  w = 3
+  z = bit.shl x w
+}
+
+def shr_nonconst_test(x:ff,y:ff) -> z:ff {
+  z = bit.shr x y
+}
+
+def shl_nonconst_test(x:ff,y:ff) -> z:ff {
+  z = bit.shl x y
+}
+
+def main() {
+}

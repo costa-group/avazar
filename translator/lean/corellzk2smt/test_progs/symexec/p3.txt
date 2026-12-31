@@ -1,0 +1,9 @@
+def foo(%x:ff) -> %y:ff {
+  %y = felt.mul 2 %x
+}
+
+def main(%x:ff) -> %y:ff {
+  %x = felt.mul 2 %x
+  call foo(%x) to %z
+  %y = felt.mul 2 %z
+}

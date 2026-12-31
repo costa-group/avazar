@@ -1,0 +1,29 @@
+def foo(x:ff) -> z:ff {
+  y = 0
+  repeat 3 {
+    x = bit.shl x 1
+    y = felt.add y x
+  }
+  z = y
+}
+
+def moo(x:ff) -> z:ff {
+  y = 0
+  m = 7
+  repeat 3 {
+    x = bit.and x m
+    y = felt.add y x
+    m = bit.shr m 1
+  }
+  z = y
+}
+
+def foo_arr(x:arr<3>) -> z:ff {
+  array.read x[0] z
+  array.write 3 x[1]
+  array.new 4 w
+  
+}
+
+def main() {
+}
