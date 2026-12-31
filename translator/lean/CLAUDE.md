@@ -14,13 +14,11 @@ and `lean-toolchain`:
 | | with-proofs | no-proof |
 |---|---|---|
 | Package | `corellzk2smt/` | `llzk/` |
-| Branch where it is developed | `corellzk2smt` | `main` |
 | Correctness proof | yes | no |
 | Executable | `corellzk2smt_cli` | `llzk_cli` |
 
-- The copy of `llzk/` in the branch `corellzk2smt` is outdated: do not read or change it. To look at
-  no-proof while working on this branch, use a worktree of `main`
-  (`git worktree add <folder> main`).
+- Both are developed in the branch `main`. The branch `corellzk2smt`, where with-proofs was developed
+  before, is not used anymore, and its copy of `llzk/` is outdated.
 - **No-proof is the reference for the functionality.** Features and encodings are ported from it to
   with-proofs, together with their proof. Files, functions and comments should stay similar in both,
   so that a change in one is easy to port to the other.
@@ -89,7 +87,8 @@ Under `corellzk2smt/Corellzk2smt/`:
 For every program that is translated successfully, and for any prime, an assignment that satisfies
 the generated formula corresponds to an execution of the program, and vice versa. It says nothing
 about programs for which the translation gives an error. The lexer, the parser and the printers are
-not verified.
+not verified. Neither is the removal of useless commands (`-ru`): with this option, what is proved is
+about the program after the removal.
 
 There must be no `sorry` in the library, and the main theorem must depend only on `propext`,
 `Classical.choice` and `Quot.sound`. To check it, run `lake env lean` on a file with:
