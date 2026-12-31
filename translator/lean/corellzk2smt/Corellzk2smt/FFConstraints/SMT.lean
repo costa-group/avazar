@@ -88,7 +88,7 @@ def printTerm {c : ZKConfig} (gconf : GlobalConfig c)
   (stream : IO.FS.Stream) (t : FFTerm c) : IO Unit := do
   match t with
   | .val val =>
-      stream.putStr s!"{val.val}"
+      stream.putStr s!"(as ff{val.val} FFp)"
   | .var v =>
       printVar gconf stream (Var.ffv v)
   | .add a b =>
@@ -137,9 +137,9 @@ def printFormula {c : ZKConfig} (gconf : GlobalConfig c)
       stream.putStr s!"{sp}(ff.range "
       printTerm gconf stream t
       stream.putStr " "
-      stream.putStr s!"{toSigned l}"
+      stream.putStr s!"(as ff{toSigned l} FFp)"
       stream.putStr " "
-      stream.putStr s!"{toSigned u}"
+      stream.putStr s!"(as ff{toSigned u} FFp)"
       stream.putStr s!"){nl}"
   | .bool v =>
       stream.putStr s!"{sp}{varID gconf (Var.boolv v)}"
@@ -328,7 +328,7 @@ def printConstraintSystem_asJSON {c : ZKConfig} (gconf : GlobalConfig c)
   | Except.error e => stream.putStrLn s!"Error: {e}"
   | Except.ok (f, vars) =>
   stream.putStrLn "{"
-  stream.putStrLn s!"  \"prime\": {c.p},"
+  stream.putStrLn s!"  \"prime\": \"{c.p}\","
   -- Macros
   stream.putStrLn s!"  \"macros\": \{"
   (printMacros_asJSON gconf stream (sys.macros.reverse)) -- we assume main is first

@@ -147,7 +147,7 @@ private def m_vars : FFMacro F5 := {
   let expected :=
   "(define-fun check ((v_0 FFp) (b_1 Bool)) Bool\n" ++
   "  (and \n" ++
-  "    (= v_0 0)\n" ++
+  "    (= v_0 (as ff0 FFp))\n" ++
   "    b_1  )\n" ++
   ")\n"
   if result == expected then IO.println "OK"
@@ -177,12 +177,12 @@ private def sys_ff_var : FFConstraintSystem F5 := {
   let result ← ref.get
   let expected :=
     "{\n" ++
-    "  \"prime\": 5,\n" ++
+    "  \"prime\": \"5\",\n" ++
     "  \"macros\": {\n" ++
     "    \"main\": {\n" ++
     "        \"params\": [{ \"name\": \"v_0\", \"type\": \"ff\" }],\n" ++
     "        \"vars_info\": {},\n" ++
-    "        \"formula\": \" (= v_0 0) \"\n" ++
+    "        \"formula\": \" (= v_0 (as ff0 FFp)) \"\n" ++
     "     }\n" ++
     "  },\n" ++
     "  \"main\": {\n" ++
@@ -204,7 +204,7 @@ private def sys_bool_var : FFConstraintSystem F5 := {
   let result ← ref.get
   let expected :=
     "{\n" ++
-    "  \"prime\": 5,\n" ++
+    "  \"prime\": \"5\",\n" ++
     "  \"macros\": {\n" ++
     "    \"main\": {\n" ++
     "        \"params\": [{ \"name\": \"b_2\", \"type\": \"bool\" }],\n" ++
