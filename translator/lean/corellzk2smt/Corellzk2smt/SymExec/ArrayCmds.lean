@@ -202,6 +202,45 @@ def seWriteArrayConstantIdx {c : ZKConfig}
           Except.error s!"Index {indexValue.val} is out of bounds for array {a} of size {arr.size}"
       | Except.ok _ => Except.error s!"Variable {a} is not an array"
 
+/-- The formula stating that `idx` is a position of an array of size `n`:
+
+      ((false or idx = 0) or idx = 1) ... or idx = n-1 -/
+def indexInBounds {c : ZKConfig} (idx : SimpleSymVal c) (n : Nat) : FFFormula c :=
+  match n with
+  | 0 => FFFormula.false
+  | i + 1 =>
+    FFFormula.or (indexInBounds idx i)
+      (FFFormula.eq (simpleSymValToTerm idx) (FFTerm.val (i : FF c)))
+
+/-- The elements of an array after writing `value` at position `idx`, where the first element of
+    `elems` is at position `i`, together with the next variable and the corresponding formula.
+    Each element gets a new variable `x`, with the formula
+
+      ite (idx = i) (x = value) (x = elem)
+
+    except when `value` and `elem` are the same, since then the element does not change. The size
+    of the formula is linear in the size of the array. It does not state that `idx` is within the
+    bounds of the array, see `indexInBounds`. -/
+def writeArrayElems {c : ZKConfig} (idx value : SimpleSymVal c)
+    (elems : List (SimpleSymVal c)) (i nextVarId : Nat)
+    : List (SimpleSymVal c) × Nat × FFFormula c :=
+  match elems with
+  | [] => ([], nextVarId, FFFormula.true)
+  | elem :: rest =>
+    if simpleSymValAgree value elem then
+      let (rest', nextVarId', f) := writeArrayElems idx value rest (i + 1) nextVarId
+      (mergeAgreeingVals value elem :: rest', nextVarId', f)
+    else
+      let (rest', nextVarId', f) := writeArrayElems idx value rest (i + 1) (nextVarId + 1)
+      let x := FFTerm.var nextVarId
+      let elemF := FFFormula.ite
+        (FFFormula.eq (simpleSymValToTerm idx) (FFTerm.val (i : FF c)))
+        (FFFormula.eq x (simpleSymValToTerm value))
+        (FFFormula.eq x (simpleSymValToTerm elem))
+      (.ffvar ⟨nextVarId, none⟩ :: rest', nextVarId', FFFormula.and elemF f)
+
+/-- Write to an array at an index that is not known: any element might change, see
+    `writeArrayElems`. -/
 def seWriteArrayNonConstantIdx {c : ZKConfig}
     (md : CmdMD)
     (gconf : GlobalConfig c)
@@ -212,7 +251,27 @@ def seWriteArrayNonConstantIdx {c : ZKConfig}
     (index : SimpleExpr c)
     (value : SimpleExpr c)
     : Except String (CmdsSpec c) :=
-  Except.error "seWriteArray: TBD"
+  match resolveSimpleExpr symEnv index with
+  | Except.error msg => Except.error msg
+  | Except.ok idx =>
+    match resolveSimpleExpr symEnv value with
+    | Except.error msg => Except.error msg
+    | Except.ok v =>
+      match getVar symEnv a with
+      | Except.error msg => Except.error msg
+      | Except.ok (SymValue.array arr) =>
+        -- otherwise different positions are the same field element (only in very small fields)
+        if arr.size ≤ c.p then
+          let (elems, nextVarId, f) := writeArrayElems idx v arr.toList 0 sconf.nextVarId
+          Except.ok {
+            inSymEnv := symEnv,
+            outSymEnv := setVar symEnv a (SymValue.array elems.toArray),
+            f := FFFormula.and (indexInBounds idx arr.size) f,
+            nextVarId := nextVarId
+          }
+        else
+          Except.error s!"Array {a} of size {arr.size} is too large for a field of size {c.p}"
+      | Except.ok _ => Except.error s!"Variable {a} is not an array"
 
 def seWriteArray {c : ZKConfig}
     (md : CmdMD)
@@ -226,8 +285,10 @@ def seWriteArray {c : ZKConfig}
     : Except String (CmdsSpec c) :=
   match seWriteArrayConstantIdx md gconf sconf symEnv specs a index value with
   | Except.ok spec => Except.ok spec
-  | Except.error _ =>
-    seWriteArrayNonConstantIdx md gconf sconf symEnv specs a index value
+  | Except.error msg =>
+    match tryEvalSimpleExprToFFValue symEnv index with
+    | Except.ok _ => Except.error msg -- the index is constant, so this is a real error
+    | Except.error _ => seWriteArrayNonConstantIdx md gconf sconf symEnv specs a index value
 
 def seCopyArray {c : ZKConfig}
     (md : CmdMD)

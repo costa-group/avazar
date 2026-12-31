@@ -657,13 +657,18 @@ theorem H_simple_domain_holds {c : ZKConfig} (gconf : GlobalConfig c) (specs : L
                           hg, dif_neg h] at hconst
   | .write_array a index value =>
       simp only [seSimpleCmd] at heq
-      cases hconst : seWriteArrayConstantIdx md gconf sconf symEnv specs a index value with
-      | error msg =>
-          simp [seWriteArray, hconst, seWriteArrayNonConstantIdx] at heq
-      | ok spec' =>
-          simp only [seWriteArray, hconst] at heq
-          injection heq with heq
-          subst heq
+      rcases seWriteArray_ok md gconf sconf symEnv specs a index value spec heq with hconst | hnc
+      case inr =>
+          obtain ⟨_, _, _, _, _, hg, _, rfl⟩ :=
+            seWriteArrayNonConstantIdx_ok md gconf sconf symEnv specs a index value spec hnc
+          intro id'
+          simp only [Corellzk2smt.SymExec.Basic.setVar, Std.TreeMap.contains_insert]
+          have hcontains : symEnv.contains a :=
+            (Corellzk2smt.SymExec.Correctness.Lemmas.contains_iff_get?_isSome symEnv a).mpr ⟨_, hg⟩
+          by_cases heqid : id' = a
+          · simp [heqid, hcontains]
+          · simp [Ne.symm heqid]
+      case inl =>
           simp only [seWriteArrayConstantIdx] at hconst
           cases hidx : tryEvalSimpleExprToFFValue symEnv index with
           | error msg => rw [hidx] at hconst; simp at hconst
@@ -1127,13 +1132,12 @@ theorem H_simple_names_below_holds {c : ZKConfig} (gconf : GlobalConfig c)
                             ← Std.TreeMap.get?_eq_getElem?, hg, dif_neg h] at hconst
     | .write_array a index value =>
         simp only [seSimpleCmd] at heq
-        cases hconst : seWriteArrayConstantIdx md gconf sconf symEnv specs a index value with
-        | error msg =>
-            simp [seWriteArray, hconst, seWriteArrayNonConstantIdx] at heq
-        | ok spec' =>
-            simp only [seWriteArray, hconst] at heq
-            injection heq with heq
-            subst heq
+        rcases seWriteArray_ok md gconf sconf symEnv specs a index value spec heq with hconst | hnc
+        case inr =>
+            obtain ⟨_, _, _, _, _, _, _, rfl⟩ :=
+              seWriteArrayNonConstantIdx_ok md gconf sconf symEnv specs a index value spec hnc
+            exact ⟨indexInBounds_names_below _ badName _, writeArrayElems_names_below _ _ badName _ _ _⟩
+        case inl =>
             simp only [seWriteArrayConstantIdx] at hconst
             cases hidx : tryEvalSimpleExprToFFValue symEnv index with
             | error msg => rw [hidx] at hconst; simp at hconst

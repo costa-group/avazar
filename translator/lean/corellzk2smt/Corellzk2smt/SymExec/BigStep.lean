@@ -274,24 +274,6 @@ def encodeCond {c : ZKConfig} (symEnv : SymEnv c) (cond : Cond c) : Except Strin
       | Except.ok sv2 =>
         Except.ok (FFFormula.eq (simpleSymValToTerm sv1) (simpleSymValToTerm sv2))
 
-/-- Whether two simple symbolic values are "the same" for merge purposes: same constant, or
-    the same constraint variable. The bits stored with the variable are not compared, since they
-    do not change its value (see `mergeAgreeingVals` for what happens to them). -/
-def simpleSymValAgree {c : ZKConfig} (s1 s2 : SimpleSymVal c) : Bool :=
-  match s1, s2 with
-  | .const v1, .const v2   => v1 == v2
-  | .ffvar v1, .ffvar v2   => v1.var == v2.var
-  | _, _                   => false
-
-/-- The value after the `if` when the two branches agree (`simpleSymValAgree`). The same variable
-    can have different bits on each branch (e.g. only one of them computed its binary expansion),
-    and those of one branch are not constrained when the other one is taken. So bits are kept
-    only if they are the same on both branches (typically, computed before the `if`). -/
-def mergeAgreeingVals {c : ZKConfig} (s1 s2 : SimpleSymVal c) : SimpleSymVal c :=
-  match s1, s2 with
-  | .ffvar v1, .ffvar v2   => if v1.bits == v2.bits then s1 else .ffvar { v1 with bits := none }
-  | _, _                   => s1
-
 /-- Merge a single scalar position from the two branches: if they agree, keep that value with
     no new variable and no new formula content; if they disagree, mint a fresh variable for the
     merged position and record, for each branch, the equation tying that fresh variable to what

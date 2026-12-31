@@ -6,9 +6,7 @@ import Corellzk2smt.SymExec.Correctness.BinaryExpansionCorrectness
 /-!
 Correctness statements for the four array operations in `SymExec/ArrayCmds.lean`
 (`seNewArray`/`seReadArray`/`seWriteArray`/`seCopyArray`) against their concrete counterparts in
-`Language/Core/Semantics/Basic.lean`. All four are implemented and proved, except for writing at
-an index that is not constant: `seWriteArrayNonConstantIdx` is still a stub that always fails. See
-`SimpleCmdCorrectness.lean`, which composes these together with `AssignmentCorrectness.lean`'s
+`Language/Core/Semantics/Basic.lean`. See `SimpleCmdCorrectness.lean`, which composes these together with `AssignmentCorrectness.lean`'s
 theorem into `H_simple_holds`.
 -/
 
@@ -1520,10 +1518,591 @@ theorem seWriteArrayConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c)
               · simp [seWriteArrayConstantIdx, hidx, Corellzk2smt.SymExec.Basic.getVar,
                   ← Std.TreeMap.get?_eq_getElem?, hg, dif_neg h] at hspec_eq
 
-/-- `seWriteArray` correctly translates `evalWriteArray` -- pure dispatch: `seWriteArray` tries
-    `seWriteArrayConstantIdx` first and only ever falls back to `seWriteArrayNonConstantIdx`,
-    which is a permanent `"TBD"` stub, so `seWriteArray`'s success cases coincide exactly with
-    `seWriteArrayConstantIdx`'s own. -/
+-- ---------------------------------------------------------------------------
+-- `seWriteArrayNonConstantIdx`
+-- ---------------------------------------------------------------------------
+
+/-- A position smaller than the prime is the index iff it is the value of the index. -/
+theorem natCast_eq_iff_val {c : ZKConfig} (iv : FF c) (i : Nat) (hi : i < c.p) :
+    iv = (i : FF c) ↔ iv.val = i := by
+  constructor
+  · intro h; rw [h, ZMod.val_natCast, Nat.mod_eq_of_lt hi]
+  · intro h; rw [← h, ZMod.natCast_zmod_val]
+
+/-- The value of `indexInBounds`: whether the value of the index is smaller than `n`. -/
+theorem indexInBounds_eval {c : ZKConfig} (gconf : GlobalConfig c) (assignment : Assignment c)
+    (ms : List (FFMacro c)) (idx : SimpleSymVal c) (iv : FF c)
+    (hidx : simpleValMatches assignment idx iv) :
+    ∀ (n : Nat), n ≤ c.p →
+      evalFormula gconf assignment (indexInBounds idx n) ms = Except.ok (decide (iv.val < n)) := by
+  intro n
+  induction n with
+  | zero => intro _; simp [indexInBounds, evalFormula]
+  | succ i ih =>
+      intro hn
+      have h1 := evalTerm_simpleSymValToTerm gconf assignment idx iv ms hidx
+      have h2 : (iv == (i : FF c)) = decide (iv.val = i) := by
+        rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_iff]
+        exact natCast_eq_iff_val iv i hn
+      simp only [indexInBounds, evalFormula, evalTerm, h1, ih (Nat.le_of_succ_le hn), h2]
+      congr 1
+      rw [Bool.eq_iff_iff]
+      simp only [Bool.or_eq_true, decide_eq_true_iff]
+      omega
+
+/-- The variables of `indexInBounds` are those of the index. -/
+theorem indexInBounds_vars {c : ZKConfig} (idx : SimpleSymVal c) (v : Var) :
+    ∀ (n : Nat), v ∈ ffVarsOfFormula (indexInBounds idx n) ∪ bVarsOfFormula (indexInBounds idx n) →
+      v ∈ simpleValVars idx := by
+  intro n
+  induction n with
+  | zero =>
+      intro hv
+      simp only [indexInBounds, ffVarsOfFormula, bVarsOfFormula, Std.TreeSet.mem_union_iff,
+        or_self] at hv
+      exact absurd hv Std.TreeSet.not_mem_emptyc
+  | succ i ih =>
+      intro hv
+      rcases Std.TreeSet.mem_union_iff.mp hv with h | h
+      · simp only [indexInBounds, ffVarsOfFormula, ffVarsOfTerm, ffVarsOfTerm_simpleSymValToTerm,
+          Std.TreeSet.mem_union_iff] at h
+        rcases h with h | h | h
+        · exact ih (Std.TreeSet.mem_union_of_left h)
+        · exact simpleValOwnVars_subset_simpleValVars idx v h
+        · exact absurd h Std.TreeSet.not_mem_emptyc
+      · simp only [indexInBounds, bVarsOfFormula, bVarsOfTerm, bVarsOfTerm_simpleSymValToTerm,
+          Std.TreeSet.mem_union_iff] at h
+        rcases h with h | h | h
+        · exact ih (Std.TreeSet.mem_union_of_right h)
+        · exact absurd h Std.TreeSet.not_mem_emptyc
+        · exact absurd h Std.TreeSet.not_mem_emptyc
+
+theorem indexInBounds_names_below {c : ZKConfig} (idx : SimpleSymVal c) (badName : String) :
+    ∀ (n : Nat), FormulaNamesBelow (indexInBounds idx n) badName := by
+  intro n
+  induction n with
+  | zero => trivial
+  | succ i ih =>
+      exact ⟨ih, simpleSymValToTerm_names_below idx badName, trivial⟩
+
+/-- The formula that `writeArrayElems` generates for the element at position `i`. -/
+def writeArrayElemF {c : ZKConfig} (idx value elem : SimpleSymVal c) (i x : Nat) : FFFormula c :=
+  FFFormula.ite
+    (FFFormula.eq (simpleSymValToTerm idx) (FFTerm.val (i : FF c)))
+    (FFFormula.eq (FFTerm.var x) (simpleSymValToTerm value))
+    (FFFormula.eq (FFTerm.var x) (simpleSymValToTerm elem))
+
+theorem writeArrayElems_cons_agree {c : ZKConfig} (idx value elem : SimpleSymVal c)
+    (rest : List (SimpleSymVal c)) (i nv : Nat) (h : simpleSymValAgree value elem = true) :
+    writeArrayElems idx value (elem :: rest) i nv =
+      (mergeAgreeingVals value elem :: (writeArrayElems idx value rest (i + 1) nv).1,
+        (writeArrayElems idx value rest (i + 1) nv).2.1,
+        (writeArrayElems idx value rest (i + 1) nv).2.2) := by
+  simp only [writeArrayElems, h, if_true]
+
+theorem writeArrayElems_cons_differ {c : ZKConfig} (idx value elem : SimpleSymVal c)
+    (rest : List (SimpleSymVal c)) (i nv : Nat) (h : simpleSymValAgree value elem = false) :
+    writeArrayElems idx value (elem :: rest) i nv =
+      (.ffvar ⟨nv, none⟩ :: (writeArrayElems idx value rest (i + 1) (nv + 1)).1,
+        (writeArrayElems idx value rest (i + 1) (nv + 1)).2.1,
+        .and (writeArrayElemF idx value elem i nv)
+          (writeArrayElems idx value rest (i + 1) (nv + 1)).2.2) := by
+  simp only [writeArrayElems, h, Bool.false_eq_true, if_false, writeArrayElemF]
+
+/-- The value of `writeArrayElemF`: whether the new variable is the written value or the original
+    element, depending on whether `i` is the position to be written. -/
+theorem writeArrayElemF_eval {c : ZKConfig} (gconf : GlobalConfig c) (assignment : Assignment c)
+    (ms : List (FFMacro c)) (idx value elem : SimpleSymVal c) (iv vv ev : FF c) (i x : Nat)
+    (hi : i < c.p) (hidx : simpleValMatches assignment idx iv)
+    (hvalue : simpleValMatches assignment value vv) (helem : simpleValMatches assignment elem ev) :
+    evalFormula gconf assignment (writeArrayElemF idx value elem i x) ms =
+      Except.ok (decide (assignment.ff x = if i = iv.val then vv else ev)) := by
+  have h1 := evalTerm_simpleSymValToTerm gconf assignment idx iv ms hidx
+  have h2 := evalTerm_simpleSymValToTerm gconf assignment value vv ms hvalue
+  have h3 := evalTerm_simpleSymValToTerm gconf assignment elem ev ms helem
+  simp only [writeArrayElemF, evalFormula, evalTerm, h1, h2, h3]
+  by_cases heq : i = iv.val
+  · have hb : (iv == (i : FF c)) = true :=
+      beq_iff_eq.mpr ((natCast_eq_iff_val iv i hi).mpr heq.symm)
+    simp only [hb, if_true, if_pos heq]
+    rfl
+  · have hb : (iv == (i : FF c)) = false :=
+      beq_eq_false_iff_ne.mpr (fun h => heq ((natCast_eq_iff_val iv i hi).mp h).symm)
+    simp only [hb, Bool.false_eq_true, if_false, if_neg heq]
+    rfl
+
+/-- The variables of `writeArrayElemF`: the new one, and those of the index, value and element. -/
+theorem writeArrayElemF_vars {c : ZKConfig} (idx value elem : SimpleSymVal c) (i x : Nat)
+    (v : Var) (hv : v ∈ ffVarsOfFormula (writeArrayElemF idx value elem i x) ∪
+      bVarsOfFormula (writeArrayElemF idx value elem i x)) :
+    v = Var.ffv x ∨ v ∈ simpleValVars idx ∨ v ∈ simpleValVars value ∨ v ∈ simpleValVars elem := by
+  have hx : v ∈ emptyVarSet.insert (Var.ffv x) → v = Var.ffv x := by
+    intro h
+    rcases Std.TreeSet.mem_insert.mp h with heq | hmem
+    · exact (Var_compare_eq_iff_eq.mp heq).symm
+    · exact absurd hmem Std.TreeSet.not_mem_emptyc
+  rcases Std.TreeSet.mem_union_iff.mp hv with h | h
+  · simp only [writeArrayElemF, ffVarsOfFormula, ffVarsOfTerm, ffVarsOfTerm_simpleSymValToTerm,
+      Std.TreeSet.mem_union_iff] at h
+    rcases h with ((h | h) | (h | h)) | (h | h)
+    · exact Or.inr (Or.inl (simpleValOwnVars_subset_simpleValVars idx v h))
+    · exact absurd h Std.TreeSet.not_mem_emptyc
+    · exact Or.inl (hx h)
+    · exact Or.inr (Or.inr (Or.inl (simpleValOwnVars_subset_simpleValVars value v h)))
+    · exact Or.inl (hx h)
+    · exact Or.inr (Or.inr (Or.inr (simpleValOwnVars_subset_simpleValVars elem v h)))
+  · simp only [writeArrayElemF, bVarsOfFormula, bVarsOfTerm, bVarsOfTerm_simpleSymValToTerm,
+      Std.TreeSet.mem_union_iff] at h
+    rcases h with ((h | h) | (h | h)) | (h | h) <;> exact absurd h Std.TreeSet.not_mem_emptyc
+
+theorem writeArrayElemF_new_mem {c : ZKConfig} (idx value elem : SimpleSymVal c) (i x : Nat) :
+    Var.ffv x ∈ ffVarsOfFormula (writeArrayElemF idx value elem i x) := by
+  simp only [writeArrayElemF, ffVarsOfFormula, ffVarsOfTerm, Std.TreeSet.mem_union_iff]
+  exact Or.inl (Or.inr (Or.inl (Std.TreeSet.mem_insert_self ..)))
+
+/-- `writeArrayElems` never lowers the variable counter. -/
+theorem writeArrayElems_mono {c : ZKConfig} (idx value : SimpleSymVal c) :
+    ∀ (elems : List (SimpleSymVal c)) (i nv : Nat),
+      nv ≤ (writeArrayElems idx value elems i nv).2.1 := by
+  intro elems
+  induction elems with
+  | nil => intro i nv; exact le_refl _
+  | cons elem rest ih =>
+      intro i nv
+      cases hag : simpleSymValAgree value elem with
+      | true => rw [writeArrayElems_cons_agree idx value elem rest i nv hag]; exact ih (i + 1) nv
+      | false =>
+          rw [writeArrayElems_cons_differ idx value elem rest i nv hag]
+          exact Nat.le_of_succ_le (ih (i + 1) (nv + 1))
+
+/-- The variables of what `writeArrayElems` returns, in the formula or in the new elements: those
+    of the index, value and elements (all in `vs`), and the new ones. -/
+theorem writeArrayElems_vars {c : ZKConfig} (idx value : SimpleSymVal c) (vs : VarSet)
+    (hidx : simpleValVars idx ⊆ vs) (hvalue : simpleValVars value ⊆ vs) (v : Var) :
+    ∀ (elems : List (SimpleSymVal c)) (i nv : Nat), (∀ e ∈ elems, simpleValVars e ⊆ vs) →
+      (v ∈ ffVarsOfFormula (writeArrayElems idx value elems i nv).2.2 ∪
+          bVarsOfFormula (writeArrayElems idx value elems i nv).2.2 ∨
+        ∃ e ∈ (writeArrayElems idx value elems i nv).1, v ∈ simpleValVars e) →
+      v ∈ vs ∨ (nv ≤ varIndex v ∧ varIndex v < (writeArrayElems idx value elems i nv).2.1) := by
+  intro elems
+  induction elems with
+  | nil =>
+      intro i nv _ hv
+      simp only [writeArrayElems, ffVarsOfFormula, bVarsOfFormula, Std.TreeSet.mem_union_iff,
+        or_self, List.not_mem_nil, false_and, exists_false, or_false] at hv
+      exact absurd hv Std.TreeSet.not_mem_emptyc
+  | cons elem rest ih =>
+      intro i nv helems hv
+      have helem := helems elem List.mem_cons_self
+      have hrest : ∀ e ∈ rest, simpleValVars e ⊆ vs :=
+        fun e he => helems e (List.mem_cons_of_mem _ he)
+      cases hag : simpleSymValAgree value elem with
+      | true =>
+          rw [writeArrayElems_cons_agree idx value elem rest i nv hag] at hv ⊢
+          rcases hv with hv | ⟨e, he, hve⟩
+          · exact ih (i + 1) nv hrest (Or.inl hv)
+          · rcases List.mem_cons.mp he with rfl | he
+            · exact Or.inl (hvalue v (mergeAgreeingVals_vars_subset value elem v hve))
+            · exact ih (i + 1) nv hrest (Or.inr ⟨e, he, hve⟩)
+      | false =>
+          rw [writeArrayElems_cons_differ idx value elem rest i nv hag] at hv ⊢
+          have hmono := writeArrayElems_mono idx value rest (i + 1) (nv + 1)
+          have hnew : v = Var.ffv nv → v ∈ vs ∨ (nv ≤ varIndex v ∧
+              varIndex v < (writeArrayElems idx value rest (i + 1) (nv + 1)).2.1) := by
+            intro h; rw [h]; exact Or.inr ⟨le_refl _, hmono⟩
+          have hrec : (v ∈ ffVarsOfFormula (writeArrayElems idx value rest (i + 1) (nv + 1)).2.2 ∪
+                bVarsOfFormula (writeArrayElems idx value rest (i + 1) (nv + 1)).2.2 ∨
+              ∃ e ∈ (writeArrayElems idx value rest (i + 1) (nv + 1)).1, v ∈ simpleValVars e) →
+              v ∈ vs ∨ (nv ≤ varIndex v ∧
+                varIndex v < (writeArrayElems idx value rest (i + 1) (nv + 1)).2.1) := by
+            intro h
+            rcases ih (i + 1) (nv + 1) hrest h with h | ⟨h1, h2⟩
+            · exact Or.inl h
+            · exact Or.inr ⟨Nat.le_of_succ_le h1, h2⟩
+          rcases hv with hv | ⟨e, he, hve⟩
+          · have hsplit : v ∈ ffVarsOfFormula (writeArrayElemF idx value elem i nv) ∪
+                  bVarsOfFormula (writeArrayElemF idx value elem i nv) ∨
+                v ∈ ffVarsOfFormula (writeArrayElems idx value rest (i + 1) (nv + 1)).2.2 ∪
+                  bVarsOfFormula (writeArrayElems idx value rest (i + 1) (nv + 1)).2.2 := by
+              simp only [ffVarsOfFormula, bVarsOfFormula, Std.TreeSet.mem_union_iff] at hv ⊢
+              rcases hv with (h | h) | (h | h)
+              · exact Or.inl (Or.inl h)
+              · exact Or.inr (Or.inl h)
+              · exact Or.inl (Or.inr h)
+              · exact Or.inr (Or.inr h)
+            rcases hsplit with h | h
+            · rcases writeArrayElemF_vars idx value elem i nv v h with h | h | h | h
+              · exact hnew h
+              · exact Or.inl (hidx v h)
+              · exact Or.inl (hvalue v h)
+              · exact Or.inl (helem v h)
+            · exact hrec (Or.inl h)
+          · rcases List.mem_cons.mp he with rfl | he
+            · simp only [simpleValVars, simpleValOwnVars, Option.map_none, Option.getD_none,
+                Std.TreeSet.mem_union_iff] at hve
+              rcases hve with h | h
+              · rcases Std.TreeSet.mem_insert.mp h with heq | hmem
+                · exact hnew (Var_compare_eq_iff_eq.mp heq).symm
+                · exact absurd hmem Std.TreeSet.not_mem_emptyc
+              · exact absurd h Std.TreeSet.not_mem_emptyc
+            · exact hrec (Or.inr ⟨e, he, hve⟩)
+
+theorem writeArrayElems_names_below {c : ZKConfig} (idx value : SimpleSymVal c)
+    (badName : String) :
+    ∀ (elems : List (SimpleSymVal c)) (i nv : Nat),
+      FormulaNamesBelow (writeArrayElems idx value elems i nv).2.2 badName := by
+  intro elems
+  induction elems with
+  | nil => intro i nv; trivial
+  | cons elem rest ih =>
+      intro i nv
+      cases hag : simpleSymValAgree value elem with
+      | true => rw [writeArrayElems_cons_agree idx value elem rest i nv hag]; exact ih (i + 1) nv
+      | false =>
+          rw [writeArrayElems_cons_differ idx value elem rest i nv hag]
+          refine ⟨?_, ih (i + 1) (nv + 1)⟩
+          simp [writeArrayElemF, FormulaNamesBelow, TermNamesBelow, simpleSymValToTerm_names_below]
+
+/-- The values of the elements after writing `vv` at position `k`, where the first element of
+    `vals` is at position `i`. -/
+def writeVals {c : ZKConfig} (vv : FF c) (k : Nat) (vals : List (FF c)) (i : Nat) : List (FF c) :=
+  match vals with
+  | [] => []
+  | v :: rest => (if i = k then vv else v) :: writeVals vv k rest (i + 1)
+
+theorem writeVals_eq_set {c : ZKConfig} (vv : FF c) :
+    ∀ (vals : List (FF c)) (i d : Nat), writeVals vv (i + d) vals i = vals.set d vv := by
+  have hpast : ∀ (vals : List (FF c)) (i k : Nat), k < i → writeVals vv k vals i = vals := by
+    intro vals
+    induction vals with
+    | nil => intro i k _; rfl
+    | cons v rest ih =>
+        intro i k h
+        simp only [writeVals, if_neg (Nat.ne_of_gt h), ih (i + 1) k (Nat.lt_succ_of_lt h)]
+  intro vals
+  induction vals with
+  | nil => intro i d; rfl
+  | cons v rest ih =>
+      intro i d
+      cases d with
+      | zero =>
+          simp only [writeVals, Nat.add_zero, if_true, List.set_cons_zero,
+            hpast rest (i + 1) i (Nat.lt_succ_self i)]
+      | succ d =>
+          have hne : i ≠ i + (d + 1) := by omega
+          have harg : i + (d + 1) = (i + 1) + d := by omega
+          simp only [writeVals, if_neg hne, List.set_cons_succ]
+          rw [harg, ih (i + 1) d]
+
+/-- The case of an element that is the same as the written value: it matches both. -/
+theorem mergeAgreeingVals_match_ite {c : ZKConfig} (assignment : Assignment c)
+    (value elem : SimpleSymVal c) (vv ev : FF c) (p : Prop) [Decidable p]
+    (hag : simpleSymValAgree value elem = true) (hvalue : simpleValMatches assignment value vv)
+    (helem : simpleValMatches assignment elem ev) :
+    simpleValMatches assignment (mergeAgreeingVals value elem) (if p then vv else ev) := by
+  split
+  · exact mergeAgreeingVals_match_left assignment value elem vv hvalue
+  · exact mergeAgreeingVals_match_right assignment value elem hag ev helem
+
+/-- If the formula of `writeArrayElems` is satisfied, then the new elements have the values that
+    result from writing the value. -/
+theorem writeArrayElems_match {c : ZKConfig} (gconf : GlobalConfig c) (ms : List (FFMacro c))
+    (assignment : Assignment c) (idx value : SimpleSymVal c) (iv vv : FF c)
+    (hidx : simpleValMatches assignment idx iv) (hvalue : simpleValMatches assignment value vv) :
+    ∀ (elems : List (SimpleSymVal c)) (vals : List (FF c)) (i nv : Nat),
+      List.Forall₂ (simpleValMatches assignment) elems vals → i + elems.length ≤ c.p →
+      evalFormula gconf assignment (writeArrayElems idx value elems i nv).2.2 ms
+        = Except.ok true →
+      List.Forall₂ (simpleValMatches assignment) (writeArrayElems idx value elems i nv).1
+        (writeVals vv iv.val vals i) := by
+  intro elems vals i nv hmatch
+  induction hmatch generalizing i nv with
+  | nil => intro _ _; exact List.Forall₂.nil
+  | @cons elem ev rest vals' helem _ ih =>
+      intro hlen hf
+      simp only [List.length_cons] at hlen
+      cases hag : simpleSymValAgree value elem with
+      | true =>
+          rw [writeArrayElems_cons_agree idx value elem rest i nv hag] at hf ⊢
+          exact List.Forall₂.cons
+            (mergeAgreeingVals_match_ite assignment value elem vv ev _ hag hvalue helem)
+            (ih (i + 1) nv (by omega) hf)
+      | false =>
+          rw [writeArrayElems_cons_differ idx value elem rest i nv hag] at hf ⊢
+          obtain ⟨h1, h2⟩ := Corellzk2smt.SymExec.Correctness.Lemmas.evalFormula_and_elim gconf
+            assignment _ _ ms hf
+          rw [writeArrayElemF_eval gconf assignment ms idx value elem iv vv ev i nv (by omega)
+            hidx hvalue helem] at h1
+          injection h1 with h1
+          exact List.Forall₂.cons
+            ((simpleValMatches_noBits assignment nv _).mpr (of_decide_eq_true h1))
+            (ih (i + 1) (nv + 1) (by omega) h2)
+
+/-- The formula of `writeArrayElems` can always be satisfied, by changing only the new
+    variables. -/
+theorem writeArrayElems_extend {c : ZKConfig} (gconf : GlobalConfig c) (ms : List (FFMacro c))
+    (idx value : SimpleSymVal c) (iv vv : FF c) (vs : VarSet)
+    (hidxs : simpleValVars idx ⊆ vs) (hvalues : simpleValVars value ⊆ vs) :
+    ∀ (elems : List (SimpleSymVal c)) (vals : List (FF c)) (i nv : Nat) (a : Assignment c),
+      varSetBelow vs nv → (∀ e ∈ elems, simpleValVars e ⊆ vs) → i + elems.length ≤ c.p →
+      simpleValMatches a idx iv → simpleValMatches a value vv →
+      List.Forall₂ (simpleValMatches a) elems vals →
+      ∃ a' : Assignment c, (∀ n, n < nv → a'.ff n = a.ff n) ∧ (∀ n, a'.bool n = a.bool n) ∧
+        (∀ n, Var.ffv n ∉ ffVarsOfFormula (writeArrayElems idx value elems i nv).2.2 →
+          a'.ff n = a.ff n) ∧
+        evalFormula gconf a' (writeArrayElems idx value elems i nv).2.2 ms = Except.ok true := by
+  intro elems
+  induction elems with
+  | nil =>
+      intro vals i nv a _ _ _ _ _ _
+      exact ⟨a, fun _ _ => rfl, fun _ => rfl, fun _ _ => rfl, by simp only [writeArrayElems,
+        evalFormula]⟩
+  | cons elem rest ih =>
+      intro vals i nv a hbelow helems hlen hidx hvalue hmatch
+      cases hmatch with
+      | @cons _ ev _ vals' helem hrest =>
+      simp only [List.length_cons] at hlen
+      have hrests : ∀ e ∈ rest, simpleValVars e ⊆ vs :=
+        fun e he => helems e (List.mem_cons_of_mem _ he)
+      cases hag : simpleSymValAgree value elem with
+      | true =>
+          rw [writeArrayElems_cons_agree idx value elem rest i nv hag]
+          exact ih vals' (i + 1) nv a hbelow hrests (by omega) hidx hvalue hrest
+      | false =>
+          rw [writeArrayElems_cons_differ idx value elem rest i nv hag]
+          let a1 : Assignment c :=
+            { a with ff := fun n => if n = nv then (if i = iv.val then vv else ev) else a.ff n }
+          have hnew : a1.ff nv = if i = iv.val then vv else ev := if_pos rfl
+          have hold : ∀ n, n ≠ nv → a1.ff n = a.ff n := fun n hn => if_neg hn
+          have hagree1 : agreesOnFF vs a a1 :=
+            fun n hn => (hold n (Nat.ne_of_lt (hbelow (Var.ffv n) hn))).symm
+          have hbelow1 : varSetBelow vs (nv + 1) := varSetBelow_mono (Nat.le_succ _) hbelow
+          obtain ⟨a', hlow, hbool, hframe, heval⟩ := ih vals' (i + 1) (nv + 1) a1 hbelow1 hrests
+            (by omega)
+            (simpleValMatches_agreesOnFF_preserves a a1 idx iv vs hidxs hagree1 hidx)
+            (simpleValMatches_agreesOnFF_preserves a a1 value vv vs hvalues hagree1 hvalue)
+            (forall2_simpleValMatches_agreesOnFF_preserves a a1 rest vals' vs hrests hagree1 hrest)
+          have hagree : agreesOnFF vs a a' := by
+            intro n hn
+            rw [hlow n (hbelow1 (Var.ffv n) hn)]
+            exact hagree1 n hn
+          refine ⟨a', ?_, hbool, ?_, ?_⟩
+          · intro n hn
+            rw [hlow n (Nat.lt_succ_of_lt hn), hold n (Nat.ne_of_lt hn)]
+          · intro n hn
+            simp only [ffVarsOfFormula, Std.TreeSet.mem_union_iff, not_or] at hn
+            rw [hframe n hn.2]
+            refine hold n (fun heq => hn.1 ?_)
+            rw [heq]
+            exact writeArrayElemF_new_mem idx value elem i nv
+          · refine Corellzk2smt.SymExec.Correctness.Lemmas.evalFormula_and_intro gconf a' _ _ ms
+              ?_ heval
+            rw [writeArrayElemF_eval gconf a' ms idx value elem iv vv ev i nv (by omega)
+              (simpleValMatches_agreesOnFF_preserves a a' idx iv vs hidxs hagree hidx)
+              (simpleValMatches_agreesOnFF_preserves a a' value vv vs hvalues hagree hvalue)
+              (simpleValMatches_agreesOnFF_preserves a a' elem ev vs
+                (helems elem List.mem_cons_self) hagree helem),
+              hlow nv (Nat.lt_succ_self _), hnew]
+            simp
+
+/-- What `seWriteArrayNonConstantIdx` returns when it succeeds. -/
+theorem seWriteArrayNonConstantIdx_ok {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig c)
+    (sconf : SymExecConfig c) (symEnv : SymEnv c) (specs : List (FuncSpec c)) (a : VarID)
+    (index value : SimpleExpr c) (spec : CmdsSpec c)
+    (h : seWriteArrayNonConstantIdx md gconf sconf symEnv specs a index value = Except.ok spec) :
+    ∃ idx v arr, resolveSimpleExpr symEnv index = Except.ok idx ∧
+      resolveSimpleExpr symEnv value = Except.ok v ∧
+      symEnv.get? a = some (SymValue.array arr) ∧ arr.size ≤ c.p ∧
+      spec = {
+        inSymEnv := symEnv,
+        outSymEnv := Corellzk2smt.SymExec.Basic.setVar symEnv a
+          (SymValue.array (writeArrayElems idx v arr.toList 0 sconf.nextVarId).1.toArray),
+        f := FFFormula.and (indexInBounds idx arr.size)
+          (writeArrayElems idx v arr.toList 0 sconf.nextVarId).2.2,
+        nextVarId := (writeArrayElems idx v arr.toList 0 sconf.nextVarId).2.1 } := by
+  simp only [seWriteArrayNonConstantIdx, Corellzk2smt.SymExec.Basic.getVar] at h
+  cases hidx : resolveSimpleExpr symEnv index with
+  | error msg => simp [hidx] at h
+  | ok idx =>
+      cases hval : resolveSimpleExpr symEnv value with
+      | error msg => simp [hidx, hval] at h
+      | ok v =>
+          cases hg : symEnv.get? a with
+          | none => simp [hidx, hval, ← Std.TreeMap.get?_eq_getElem?, hg] at h
+          | some symVal =>
+              cases symVal with
+              | simple sv => simp [hidx, hval, ← Std.TreeMap.get?_eq_getElem?, hg] at h
+              | array arr =>
+                  by_cases hsize : arr.size ≤ c.p
+                  · simp only [hidx, hval, hg, if_pos hsize] at h
+                    injection h with h
+                    exact ⟨idx, v, arr, rfl, rfl, rfl, hsize, h.symm⟩
+                  · simp only [hidx, hval, hg, if_neg hsize] at h
+                    cases h
+
+/-- `seWriteArray` succeeds only via one of its two cases. -/
+theorem seWriteArray_ok {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig c)
+    (sconf : SymExecConfig c) (symEnv : SymEnv c) (specs : List (FuncSpec c)) (a : VarID)
+    (index value : SimpleExpr c) (spec : CmdsSpec c)
+    (h : seWriteArray md gconf sconf symEnv specs a index value = Except.ok spec) :
+    seWriteArrayConstantIdx md gconf sconf symEnv specs a index value = Except.ok spec ∨
+      seWriteArrayNonConstantIdx md gconf sconf symEnv specs a index value = Except.ok spec := by
+  simp only [seWriteArray] at h
+  cases hconst : seWriteArrayConstantIdx md gconf sconf symEnv specs a index value with
+  | ok spec' => rw [hconst] at h; exact Or.inl h
+  | error msg =>
+      rw [hconst] at h
+      cases hidx : tryEvalSimpleExprToFFValue symEnv index with
+      | ok _ => simp [hidx] at h
+      | error _ => simp only [hidx] at h; exact Or.inr h
+
+/-- `evalWriteArray` in terms of `writeVals`, for an array, an index and a value that are known. -/
+theorem evalWriteArray_eq {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig c) (env : Env c)
+    (a : VarID) (index value : SimpleExpr c) (iv vv : FF c) (varr : FFArray c)
+    (hidx : evalSimpleExprToFFValue env index = Except.ok iv)
+    (hval : evalSimpleExprToFFValue env value = Except.ok vv)
+    (henv : env.get? a = some (Value.array varr)) (env' : Env c) :
+    evalWriteArray md gconf env a index value = Except.ok env' ↔
+      iv.val < varr.size ∧
+        env' = Corellzk2smt.Language.Core.Semantics.Basic.setVar env a
+          (Value.array (writeVals vv iv.val varr.toList 0).toArray) := by
+  have hset : writeVals vv iv.val varr.toList 0 = varr.toList.set iv.val vv := by
+    have h := writeVals_eq_set vv varr.toList 0 iv.val
+    rwa [Nat.zero_add] at h
+  simp only [evalWriteArray, hidx, hval, Corellzk2smt.Language.Core.Semantics.Basic.getVar, henv]
+  by_cases h : iv.val < varr.size
+  · have harr : varr.set iv.val vv h = (writeVals vv iv.val varr.toList 0).toArray := by
+      rw [hset, ← Array.toList_set]
+    rw [dif_pos h, harr]
+    constructor
+    · intro he; injection he with he; exact ⟨h, he.symm⟩
+    · rintro ⟨_, rfl⟩; rfl
+  · simp [dif_neg h, h]
+
+/-- `seWriteArrayNonConstantIdx` correctly translates `evalWriteArray`. -/
+theorem seWriteArrayNonConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD)
+    (a : VarID) (index value : SimpleExpr c) :
+    TranslatesCorrectly gconf sconf specs
+      (fun env => evalWriteArray md gconf env a index value)
+      (fun symEnv => seWriteArrayNonConstantIdx md gconf sconf symEnv specs a index value) := by
+  intro symEnv hbelow spec hspec_eq
+  obtain ⟨idx, v, arr, hidx, hval, hg, hsize, rfl⟩ :=
+    seWriteArrayNonConstantIdx_ok md gconf sconf symEnv specs a index value spec hspec_eq
+  have hsub_arr : ∀ e ∈ arr.toList, simpleValVars e ⊆ symEnvVars symEnv :=
+    fun e he => symValVars_array_mem_below_subset arr e he (symEnvVars symEnv)
+      (symValVars_subset_symEnvVars symEnv a (SymValue.array arr) hg)
+  have hsub_idx : simpleValVars idx ⊆ symEnvVars symEnv :=
+    Corellzk2smt.SymExec.Correctness.Lemmas.resolveSimpleExpr_vars_subset symEnv index idx hidx
+  have hsub_v : simpleValVars v ⊆ symEnvVars symEnv :=
+    Corellzk2smt.SymExec.Correctness.Lemmas.resolveSimpleExpr_vars_subset symEnv value v hval
+  have hlen : 0 + arr.toList.length ≤ c.p := by simpa using hsize
+  have hmono := writeArrayElems_mono idx v arr.toList 0 sconf.nextVarId
+  have hvars := fun w => writeArrayElems_vars idx v (symEnvVars symEnv) hsub_idx hsub_v w
+    arr.toList 0 sconf.nextVarId hsub_arr
+  have hmatches := fun (assignment : Assignment c) (iv vv : FF c) (vals : List (FF c)) hi hv hm =>
+    writeArrayElems_match gconf (macrosOf specs) assignment idx v iv vv hi hv arr.toList vals 0
+      sconf.nextVarId hm hlen
+  have hextend := fun (assignment : Assignment c) (iv vv : FF c) (vals : List (FF c)) =>
+    writeArrayElems_extend gconf (macrosOf specs) idx v iv vv (symEnvVars symEnv) hsub_idx hsub_v
+      arr.toList vals 0 sconf.nextVarId assignment hbelow hsub_arr hlen
+  generalize writeArrayElems idx v arr.toList 0 sconf.nextVarId = r at *
+  obtain ⟨elems, nextVarId, f⟩ := r
+  simp only at hmono hvars hmatches hextend
+  -- the variables of the formula, and of the resulting environment
+  have hvars_f : ∀ w, w ∈ ffVarsOfFormula (.and (indexInBounds idx arr.size) f) ∪
+      bVarsOfFormula (.and (indexInBounds idx arr.size) f) →
+      w ∈ symEnvVars symEnv ∨ (sconf.nextVarId ≤ varIndex w ∧ varIndex w < nextVarId) := by
+    intro w hw
+    simp only [ffVarsOfFormula, bVarsOfFormula, Std.TreeSet.mem_union_iff] at hw
+    rcases hw with (h | h) | (h | h)
+    · exact Or.inl (hsub_idx w (indexInBounds_vars idx w arr.size (Std.TreeSet.mem_union_of_left h)))
+    · exact hvars w (Or.inl (Std.TreeSet.mem_union_of_left h))
+    · exact Or.inl (hsub_idx w
+        (indexInBounds_vars idx w arr.size (Std.TreeSet.mem_union_of_right h)))
+    · exact hvars w (Or.inl (Std.TreeSet.mem_union_of_right h))
+  have hvars_env : ∀ w, w ∈ symEnvVars (Corellzk2smt.SymExec.Basic.setVar symEnv a
+      (SymValue.array elems.toArray)) →
+      w ∈ symEnvVars symEnv ∨ (sconf.nextVarId ≤ varIndex w ∧ varIndex w < nextVarId) := by
+    intro w hw
+    rcases symEnvVars_setVar_subset symEnv a _ w hw with h | h
+    · exact Or.inl h
+    · simp only [symValVars] at h
+      rw [← Array.foldl_toList] at h
+      rcases foldl_union_mem_elim simpleValVars _ emptyVarSet w h with h | h
+      · exact absurd h Std.TreeSet.not_mem_emptyc
+      · exact hvars w (Or.inr h)
+  have hfresh : ∀ w, w ∈ symEnvVars symEnv ∨
+      (sconf.nextVarId ≤ varIndex w ∧ varIndex w < nextVarId) →
+      w ∈ symEnvVars symEnv ∨ sconf.nextVarId ≤ varIndex w :=
+    fun w h => h.imp id And.left
+  have hlt : ∀ w, w ∈ symEnvVars symEnv ∨
+      (sconf.nextVarId ≤ varIndex w ∧ varIndex w < nextVarId) → varIndex w < nextVarId := by
+    rintro w (h | h)
+    · exact Nat.lt_of_lt_of_le (hbelow w h) hmono
+    · exact h.2
+  -- the concrete index, value and array, for any assignment that matches the environment
+  have hmain : ∀ (env : Env c) (assignment : Assignment c), EnvMatches assignment symEnv env →
+      ∃ (iv vv : FF c) (varr : FFArray c),
+        evalSimpleExprToFFValue env index = Except.ok iv ∧ simpleValMatches assignment idx iv ∧
+        evalSimpleExprToFFValue env value = Except.ok vv ∧ simpleValMatches assignment v vv ∧
+        env.get? a = some (Value.array varr) ∧ arr.size = varr.size ∧
+        List.Forall₂ (simpleValMatches assignment) arr.toList varr.toList := by
+    intro env assignment hmatch
+    obtain ⟨iv, hiv, hivm⟩ := resolveSimpleExpr_correct symEnv index env assignment idx hmatch hidx
+    obtain ⟨vv, hvv, hvvm⟩ := resolveSimpleExpr_correct symEnv value env assignment v hmatch hval
+    obtain ⟨val, henv, hm⟩ := hmatch.2 a (SymValue.array arr) hg
+    cases val with
+    | scalar _ => simp only [symValMatches] at hm
+    | array varr =>
+        simp only [symValMatches] at hm
+        exact ⟨iv, vv, varr, hiv, hivm, hvv, hvvm, henv, by simpa using hm.length_eq, hm⟩
+  refine ⟨rfl, hmono, fun w hw => hfresh w (hvars_f w hw), fun w hw => hlt w (hvars_f w hw),
+    fun w hw => hlt w (hvars_env w hw), fun w hw => hfresh w (hvars_env w hw), ?_, ?_⟩
+  · intro env assignment hmatch env' hc
+    obtain ⟨iv, vv, varr, hiv, hivm, hvv, hvvm, henv, hsizes, hm⟩ := hmain env assignment hmatch
+    obtain ⟨hbound, rfl⟩ :=
+      (evalWriteArray_eq md gconf env a index value iv vv varr hiv hvv henv env').mp hc
+    obtain ⟨assignment', hlow, hbool, hframe, heval⟩ :=
+      hextend assignment iv vv varr.toList hivm hvvm hm
+    have hagree : agreesOnFF (symEnvVars symEnv) assignment assignment' :=
+      fun n hn => (hlow n (hbelow (Var.ffv n) hn)).symm
+    have hivm' := simpleValMatches_agreesOnFF_preserves assignment assignment' idx iv _ hsub_idx
+      hagree hivm
+    have hvvm' := simpleValMatches_agreesOnFF_preserves assignment assignment' v vv _ hsub_v
+      hagree hvvm
+    have hm' := forall2_simpleValMatches_agreesOnFF_preserves assignment assignment' arr.toList
+      varr.toList _ hsub_arr hagree hm
+    refine ⟨assignment', hagree, fun n _ => (hbool n).symm, ?_, fun n _ => hbool n, ?_, ?_⟩
+    · intro n hn
+      refine hframe n (fun h => hn (Std.TreeSet.mem_union_of_left ?_))
+      simp only [ffVarsOfFormula]
+      exact Std.TreeSet.mem_union_of_right h
+    · refine Corellzk2smt.SymExec.Correctness.Lemmas.evalFormula_and_intro gconf assignment' _ _ _
+        ?_ heval
+      rw [indexInBounds_eval gconf assignment' _ idx iv hivm' arr.size hsize]
+      simp [hsizes, hbound]
+    · exact EnvMatches_setVar assignment' symEnv env a _ _
+        (EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env hagree hmatch)
+        (by simp only [symValMatches]
+            exact hmatches assignment' iv vv varr.toList hivm' hvvm' hm' heval)
+  · intro env assignment hmatch assignment' hagree heval_f
+    have hmatch' : EnvMatches assignment' symEnv env :=
+      EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env hagree hmatch
+    obtain ⟨iv, vv, varr, hiv, hivm, hvv, hvvm, henv, hsizes, hm⟩ := hmain env assignment' hmatch'
+    obtain ⟨h1, h2⟩ := Corellzk2smt.SymExec.Correctness.Lemmas.evalFormula_and_elim gconf
+      assignment' _ _ _ heval_f
+    rw [indexInBounds_eval gconf assignment' _ idx iv hivm arr.size hsize] at h1
+    injection h1 with h1
+    have hbound : iv.val < varr.size := hsizes ▸ of_decide_eq_true h1
+    refine ⟨_, (evalWriteArray_eq md gconf env a index value iv vv varr hiv hvv henv _).mpr
+      ⟨hbound, rfl⟩, ?_⟩
+    exact EnvMatches_setVar assignment' symEnv env a _ _ hmatch'
+      (by simp only [symValMatches]
+          exact hmatches assignment' iv vv varr.toList hivm hvvm hm h2)
+
+/-- `seWriteArray` correctly translates `evalWriteArray` -- pure dispatch on whether the index is
+    constant. -/
 theorem seWriteArray_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
     (sconf : SymExecConfig c) (md : CmdMD) (a : VarID)
     (index value : SimpleExpr c) :
@@ -1531,17 +2110,11 @@ theorem seWriteArray_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : Li
       (fun env => evalWriteArray md gconf env a index value)
       (fun symEnv => seWriteArray md gconf sconf symEnv specs a index value) := by
   intro symEnv hbelow spec hspec_eq
-  simp only [seWriteArray] at hspec_eq
-  cases hconst : seWriteArrayConstantIdx md gconf sconf symEnv specs a index value with
-  | ok spec' =>
-      rw [hconst] at hspec_eq
-      injection hspec_eq with hspec_eq
-      subst hspec_eq
-      exact seWriteArrayConstantIdx_correct gconf specs sconf md a index value symEnv hbelow
-        spec' hconst
-  | error msg =>
-      rw [hconst] at hspec_eq
-      simp [seWriteArrayNonConstantIdx] at hspec_eq
+  rcases seWriteArray_ok md gconf sconf symEnv specs a index value spec hspec_eq with h | h
+  · exact seWriteArrayConstantIdx_correct gconf specs sconf md a index value symEnv hbelow
+      spec h
+  · exact seWriteArrayNonConstantIdx_correct gconf specs sconf md a index value symEnv hbelow
+      spec h
 
 /-- `seCopyArray` correctly translates `evalCopyArray`. Genuinely open, same reason as
     `seEvalAssignment_correct`. -/

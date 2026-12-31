@@ -33,6 +33,25 @@ def simpleSymValToTerm {c : ZKConfig} (sv : SimpleSymVal c) : FFTerm c :=
   | .const v   => FFTerm.val v
   | .ffvar vbr => FFTerm.var vbr.var
 
+/-- Whether two simple symbolic values are "the same" for merge purposes: same constant, or
+    the same constraint variable. The bits stored with the variable are not compared, since they
+    do not change its value (see `mergeAgreeingVals` for what happens to them). -/
+def simpleSymValAgree {c : ZKConfig} (s1 s2 : SimpleSymVal c) : Bool :=
+  match s1, s2 with
+  | .const v1, .const v2   => v1 == v2
+  | .ffvar v1, .ffvar v2   => v1.var == v2.var
+  | _, _                   => false
+
+/-- The value to use when it is either `s1` or `s2` and they agree (`simpleSymValAgree`), e.g., after
+    an `if`. The same variable can have different bits on each branch (e.g. only one of them
+    computed its binary expansion), and those of one branch are not constrained when the other one
+    is taken. So bits are kept only if they are the same in both (typically, computed before the
+    `if`). -/
+def mergeAgreeingVals {c : ZKConfig} (s1 s2 : SimpleSymVal c) : SimpleSymVal c :=
+  match s1, s2 with
+  | .ffvar v1, .ffvar v2   => if v1.bits == v2.bits then s1 else .ffvar { v1 with bits := none }
+  | _, _                   => s1
+
 /- Resolve a simple expression against a symbolic environment, giving back its full symbolic
    representation (constant or constraint variable) -- unlike `tryEvalSimpleExprToFFValue`,
    this never fails just because the value isn't a compile-time constant. -/
