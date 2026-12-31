@@ -211,8 +211,42 @@ def uiDivModGadgetLargeDivisor {c : ZKConfig}
   (FFFormula.ite isHighA highBranch lowBranch, Q, R)
 
 
-/- Symbolic expression of .uidiv expression -/
-def sEvalExprUidiv {c : ZKConfig}
+/- Whether the original integer of a literal has absolute value `p` or more. Dividing any field
+   value `x` (which is in `[0,p-1]`) by such a literal gives quotient `0` and remainder `x`.
+-/
+def isLargeLiteral {c : ZKConfig} (s : SimpleExpr c) : Bool :=
+  match s with
+  | .var _ => false
+  | .val _ orig_val => c.p ≤ orig_val.natAbs
+
+/- For a negative literal `-n`, the positive literal `n`; `none` for anything else. Used to reduce
+   `.uidiv`/`.uimod` by `-n` to the same operation by `n`, since on integers `a / -n = -(a / n)`
+   and `a % -n = a % n`.
+-/
+def negateNegativeLiteral {c : ZKConfig} (s : SimpleExpr c) : Option (SimpleExpr c) :=
+  match s with
+  | .var _ => none
+  | .val _ orig_val =>
+      if orig_val < 0 then some (.val ((-orig_val : Int) : FF c) (-orig_val)) else none
+
+/- Negate the result of an already-translated expression: one more variable, equal to minus the
+   original result.
+-/
+def negateExprSpec {c : ZKConfig} (md : CmdMD) (id : VarID) (spec : ExprSpec c) : ExprSpec c :=
+  let outFFVar : FFVar := { id := spec.nextId,
+                            meta_data := { src_info := md.src_info, orig_name := id }
+                          }
+  { spec with
+      f := FFFormula.and spec.f
+        (FFFormula.eq (FFTerm.var outFFVar) (FFTerm.neg (symVarToTerm spec.res))),
+      resTerm := (FFTerm.var outFFVar),
+      res := SymFFVar.var ⟨outFFVar, none⟩,
+      newFFVars := spec.newFFVars.insert outFFVar,
+      nextId := spec.nextId + 1 }
+
+/- Symbolic expression of .uidiv expression, when the integer value of the divisor is its field
+   value -/
+def sEvalExprUidivPos {c : ZKConfig}
   (cfg : SymExecConfig c) (md : CmdMD)
   (senv : SymEnv c) (s1 s2 : SimpleExpr c) (id : VarID)
   : Except String (ExprSpec c) := do
@@ -255,8 +289,35 @@ def sEvalExprUidiv {c : ZKConfig}
   else
     Except.error s!"Error: division by zero for .uidiv expression."
 
-/- Symbolic expression of .uimod expression -/
-def sEvalExprUimod {c : ZKConfig}
+/- Symbolic expression of .uidiv expression. The result follows the integer semantics of
+   `evalUidiv`: a divisor of absolute value `p` or more always gives `0`, and a negative
+   literal divisor `-n` is translated as minus the quotient by `n`.
+-/
+def sEvalExprUidiv {c : ZKConfig}
+  (cfg : SymExecConfig c) (md : CmdMD)
+  (senv : SymEnv c) (s1 s2 : SimpleExpr c) (id : VarID)
+  : Except String (ExprSpec c) := do
+  if isLargeLiteral s2 then
+    let _ ← simpleExprToSymFFVar senv s1
+    return {
+          inSymEnv := senv,
+          outSymEnv := senv,
+          f := .true,
+          resTerm := FFTerm.val 0,
+          res := SymFFVar.const 0,
+          newFFVars := {},
+          nextId := cfg.nextId
+    }
+  else
+    match negateNegativeLiteral s2 with
+    | some s2' =>
+        let spec ← sEvalExprUidivPos cfg md senv s1 s2' id
+        return negateExprSpec md id spec
+    | none => sEvalExprUidivPos cfg md senv s1 s2 id
+
+/- Symbolic expression of .uimod expression, when the integer value of the divisor is its field
+   value -/
+def sEvalExprUimodPos {c : ZKConfig}
   (cfg : SymExecConfig c) (md : CmdMD)
   (senv : SymEnv c) (s1 s2 : SimpleExpr c) (id : VarID)
   : Except String (ExprSpec c) := do
@@ -299,4 +360,28 @@ def sEvalExprUimod {c : ZKConfig}
     }
   else
     Except.error s!"Error: division by zero for .uimod expression."
+
+/- Symbolic expression of .uimod expression. The result follows the integer semantics of
+   `evalUimod`: a divisor of absolute value `p` or more always gives the dividend, and a negative
+   literal divisor `-n` is translated as the remainder by `n`.
+-/
+def sEvalExprUimod {c : ZKConfig}
+  (cfg : SymExecConfig c) (md : CmdMD)
+  (senv : SymEnv c) (s1 s2 : SimpleExpr c) (id : VarID)
+  : Except String (ExprSpec c) := do
+  if isLargeLiteral s2 then
+    let v ← simpleExprToSymFFVar senv s1
+    return {
+          inSymEnv := senv,
+          outSymEnv := senv,
+          f := .true,
+          resTerm := symVarToTerm v,
+          res := v,
+          newFFVars := {},
+          nextId := cfg.nextId
+    }
+  else
+    match negateNegativeLiteral s2 with
+    | some s2' => sEvalExprUimodPos cfg md senv s1 s2' id
+    | none => sEvalExprUimodPos cfg md senv s1 s2 id
 end Llzk.SymExec.SymInstr

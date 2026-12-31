@@ -89,7 +89,7 @@ def definedVarsOfFunc {c : ZKConfig} (f : Func c) : VarIDSet :=
 def usedVarsSimpleExpr {c : ZKConfig} (vars : VarIDSet) (s : SimpleExpr c) : VarIDSet :=
   match s with
   | .var id => vars.insert id
-  | .val _ => vars
+  | .val _ _ => vars
 
 /-- Adds the variables of a list of simple expressions. -/
 def usedVarsSimpleExprs {c : ZKConfig} (vars : VarIDSet) (ss : List (SimpleExpr c)) : VarIDSet :=

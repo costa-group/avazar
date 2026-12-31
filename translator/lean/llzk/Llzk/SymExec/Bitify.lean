@@ -86,7 +86,7 @@ def bitify_nbits {c : ZKConfig}
   (cfg : SymExecConfig c) (md : CmdMD) (e : FFTerm c) (nbits : Nat)
   : BitifySpec c :=
   match e with
-  | .val val => bitifyConst_nbits cfg md val nbits
+  | .val val _ => bitifyConst_nbits cfg md val nbits
   | _ => bitifyNonConst_nbits cfg md e nbits
 
 def bitify {c : ZKConfig}

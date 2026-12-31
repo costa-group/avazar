@@ -323,7 +323,7 @@ def evalExpr {c : ZKConfig} (st : State c) (e : Expr c) : Except String (FF c) :
       | .mul => Except.ok (evalMul val1 val2)
       | .div => Except.ok (evalDiv val1 val2)
       | .pow => Except.ok (evalPow val1 val2)
-      | .uidiv => Except.ok (evalUidiv val1.val val2.val)
+      | .uidiv => Except.ok (evalUidiv val1int val2int)
       | .uimod => Except.ok (evalUimod val1int val2int)
       | .shl => Except.ok (evalShl val1 val2)
       | .shr => Except.ok (evalShr val1 val2)
