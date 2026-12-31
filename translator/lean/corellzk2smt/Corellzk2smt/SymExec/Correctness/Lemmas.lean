@@ -851,25 +851,65 @@ theorem evalFormula_ite_elim {c : ZKConfig} (gconf : GlobalConfig c) (assign : A
 -- Correctness of the `mergeIfBranches` scalar-merge primitive
 -- ---------------------------------------------------------------------------
 
-/-- If two simple symbolic values agree (same constant, or the same constraint variable), they
-    match exactly the same concrete values -- needed because `mergeSimpleSymVal`'s "agree" case
-    always reports `svTb` as the merged value, even when asked about `svEb`'s side. -/
-theorem simpleValMatches_agree_iff {c : ZKConfig} (a : Assignment c) (s1 s2 : SimpleSymVal c)
-    (hagree : simpleSymValAgree s1 s2 = true) (v : FF c) :
-    simpleValMatches a s1 v ↔ simpleValMatches a s2 v := by
+/-- The merged value of two values that agree matches whatever the first one matches: it is the
+    same constant or variable, with the same bits or without them. -/
+theorem mergeAgreeingVals_match_left {c : ZKConfig} (a : Assignment c) (s1 s2 : SimpleSymVal c)
+    (v : FF c) (hm : simpleValMatches a s1 v) :
+    simpleValMatches a (mergeAgreeingVals s1 s2) v := by
+  cases s1 with
+  | const v1 => cases s2 <;> exact hm
+  | ffvar vbr1 =>
+      cases s2 with
+      | const _ => exact hm
+      | ffvar vbr2 =>
+          simp only [mergeAgreeingVals]
+          split
+          · exact hm
+          · exact ⟨hm.1, trivial⟩
+
+/-- Same as `mergeAgreeingVals_match_left`, for the second value -- here the two values have to
+    agree, since `mergeAgreeingVals` is built from the first one. -/
+theorem mergeAgreeingVals_match_right {c : ZKConfig} (a : Assignment c) (s1 s2 : SimpleSymVal c)
+    (hagree : simpleSymValAgree s1 s2 = true) (v : FF c) (hm : simpleValMatches a s2 v) :
+    simpleValMatches a (mergeAgreeingVals s1 s2) v := by
   cases s1 with
   | const v1 =>
       cases s2 with
       | const v2 =>
           simp only [simpleSymValAgree, beq_iff_eq] at hagree
-          simp only [simpleValMatches, hagree]
+          simpa only [mergeAgreeingVals, simpleValMatches, hagree] using hm
       | ffvar _ => exact absurd hagree (by simp [simpleSymValAgree])
   | ffvar vbr1 =>
       cases s2 with
       | const _ => exact absurd hagree (by simp [simpleSymValAgree])
       | ffvar vbr2 =>
-          simp only [simpleSymValAgree, Bool.and_eq_true, beq_iff_eq] at hagree
-          simp only [simpleValMatches, hagree.1, hagree.2]
+          simp only [simpleSymValAgree, beq_iff_eq] at hagree
+          simp only [simpleValMatches] at hm
+          simp only [mergeAgreeingVals]
+          split
+          · rename_i hbits
+            simp only [beq_iff_eq] at hbits
+            simp only [simpleValMatches, hagree, hbits]
+            exact hm
+          · exact ⟨hagree ▸ hm.1, trivial⟩
+
+/-- Merging two values that agree does not introduce variables: it can only drop bits. -/
+theorem mergeAgreeingVals_vars_subset {c : ZKConfig} (s1 s2 : SimpleSymVal c) :
+    ∀ v ∈ simpleValVars (mergeAgreeingVals s1 s2), v ∈ simpleValVars s1 := by
+  intro v hv
+  cases s1 with
+  | const v1 => cases s2 <;> exact hv
+  | ffvar vbr1 =>
+      cases s2 with
+      | const _ => exact hv
+      | ffvar vbr2 =>
+          simp only [mergeAgreeingVals] at hv
+          split at hv
+          · exact hv
+          · simp only [simpleValVars, simpleValOwnVars, Option.map_none, Option.getD_none] at hv ⊢
+            rcases Std.TreeSet.mem_union_iff.mp hv with h | h
+            · exact Std.TreeSet.mem_union_of_left h
+            · exact absurd h Std.TreeSet.not_mem_emptyc
 
 /-- If an assignment already matches `svTb`'s value and satisfies `tbExtra` (whose own vars
     are all below `nextVarId`, i.e. `tbExtra` hasn't touched anything from `nextVarId` on --
@@ -894,7 +934,8 @@ theorem mergeSimpleSymVal_extend_tb {c : ZKConfig}
         = Except.ok true := by
   simp only [mergeSimpleSymVal]
   split
-  · exact ⟨a, fun n _ => rfl, fun n => rfl, fun n _ => rfl, hmTb, htbExtra⟩
+  · exact ⟨a, fun n _ => rfl, fun n => rfl, fun n _ => rfl,
+      mergeAgreeingVals_match_left a svTb svEb vTb hmTb, htbExtra⟩
   · set a' : Assignment c := { a with ff := fun n => if n = nextVarId then vTb else a.ff n }
       with ha'def
     have hffagree : ∀ n, n ≠ nextVarId → a'.ff n = a.ff n := by
@@ -962,7 +1003,7 @@ theorem mergeSimpleSymVal_extend_eb {c : ZKConfig}
   split
   · rename_i hagree
     exact ⟨a, fun n _ => rfl, fun n => rfl, fun n _ => rfl,
-      (simpleValMatches_agree_iff a svTb svEb hagree vEb).mpr hmEb, hebExtra⟩
+      mergeAgreeingVals_match_right a svTb svEb hagree vEb hmEb, hebExtra⟩
   · set a' : Assignment c := { a with ff := fun n => if n = nextVarId then vEb else a.ff n }
       with ha'def
     have hffagree : ∀ n, n ≠ nextVarId → a'.ff n = a.ff n := by
@@ -1028,7 +1069,7 @@ theorem mergeSimpleSymVal_match_of_tb {c : ZKConfig} (gconf : GlobalConfig c) (m
     simpleValMatches assignment' (mergeSimpleSymVal nextVarId tbExtra ebExtra svTb svEb).1 v := by
   rcases Bool.eq_false_or_eq_true (simpleSymValAgree svTb svEb) with hagree | hagree
   · simp only [mergeSimpleSymVal, hagree, if_true] at htbExtra' ⊢
-    exact hmTb
+    exact mergeAgreeingVals_match_left assignment' svTb svEb v hmTb
   · simp only [mergeSimpleSymVal, hagree, Bool.false_eq_true, if_false] at htbExtra' ⊢
     simp only [simpleValMatches_noBits]
     have h2 := (evalFormula_and_elim gconf assignment' tbExtra
@@ -1047,7 +1088,7 @@ theorem mergeSimpleSymVal_match_of_eb {c : ZKConfig} (gconf : GlobalConfig c) (m
     simpleValMatches assignment' (mergeSimpleSymVal nextVarId tbExtra ebExtra svTb svEb).1 v := by
   rcases Bool.eq_false_or_eq_true (simpleSymValAgree svTb svEb) with hagree | hagree
   · simp only [mergeSimpleSymVal, hagree, if_true] at hebExtra' ⊢
-    exact (simpleValMatches_agree_iff assignment' svTb svEb hagree v).mpr hmEb
+    exact mergeAgreeingVals_match_right assignment' svTb svEb hagree v hmEb
   · simp only [mergeSimpleSymVal, hagree, Bool.false_eq_true, if_false] at hebExtra' ⊢
     simp only [simpleValMatches_noBits]
     have h2 := (evalFormula_and_elim gconf assignment' ebExtra
@@ -1088,7 +1129,7 @@ theorem mergeSimpleSymVal_result_fresh {c : ZKConfig}
       (mergeSimpleSymVal nextVarId tbExtra ebExtra svTb svEb).2.1 := by
   simp only [mergeSimpleSymVal]
   split
-  · exact hsvTbFresh
+  · exact fun v hv => hsvTbFresh v (mergeAgreeingVals_vars_subset svTb svEb v hv)
   · intro v hv
     simp only [simpleValVars] at hv
     rcases Std.TreeSet.mem_insert.mp hv with heq | hmem
@@ -1113,7 +1154,7 @@ theorem mergeSimpleSymVal_merged_subset {c : ZKConfig}
       v ∈ simpleValVars svTb ∨ nextVarId ≤ varIndex v := by
   simp only [mergeSimpleSymVal]
   split
-  · exact fun v hv => Or.inl hv
+  · exact fun v hv => Or.inl (mergeAgreeingVals_vars_subset svTb svEb v hv)
   · intro v hv
     simp only [simpleValVars] at hv
     rcases Std.TreeSet.mem_insert.mp hv with heq | hmem
