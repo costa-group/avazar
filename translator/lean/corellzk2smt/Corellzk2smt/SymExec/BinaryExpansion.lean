@@ -39,11 +39,11 @@ def bool_ffterm {c : ZKConfig}
 def gen_bin_rep {c : ZKConfig}
     (_gconf : GlobalConfig c)
     (_scfg : SymExecConfig c)
-    (bits : List (FFTerm c))
+    (bits : Bits)
     (x : FFTerm c)
   : FFFormula c :=
     let sum := (bits.zip (List.range bits.length)).foldl
-      (fun acc (bit, pow) => FFTerm.add acc (FFTerm.mul bit (FFTerm.val (2 ^ pow))))
+      (fun acc (bit, pow) => FFTerm.add acc (FFTerm.mul bit.toTerm (FFTerm.val (2 ^ pow))))
       (FFTerm.val 0)
     FFFormula.eq x sum
 
@@ -53,11 +53,11 @@ def fetch_bin_rep_const {c : ZKConfig}
     (sconf : SymExecConfig c)
     (senv : SymEnv c)
     (v : FF c)
-  : Except String (SymEnv c × List (FFTerm c) × Nat × FFFormula c) :=
+  : Except String (SymEnv c × Bits × Nat × FFFormula c) :=
   let k := v.val.log2 + 1 -- k is at most c.k
   let w : BitVec k := BitVec.ofNat k v.val -- get the value in as a bit vector
   let idxs := List.range k
-  let bits := idxs.map (fun i => if (w.getLsbD i) then FFTerm.val 1 else FFTerm.val 0)
+  let bits := idxs.map (fun i => Bit.const (w.getLsbD i))
   Except.ok (senv, bits, sconf.nextVarId, FFFormula.true)
 
 def fetch_bin_rep_var {c : ZKConfig}
@@ -66,13 +66,13 @@ def fetch_bin_rep_var {c : ZKConfig}
     (sconf : SymExecConfig c)
     (senv : SymEnv c)
     (id : VarID)
-    (v : FFVarWithBinRep c)
-  : Except String (SymEnv c × List (FFTerm c) × Nat × FFFormula c) :=
+    (v : FFVarWithBinRep)
+  : Except String (SymEnv c × Bits × Nat × FFFormula c) :=
   match v.bits with
   | none =>
       let startId := sconf.nextVarId
       let idxs := List.range c.k
-      let bits := idxs.map (fun i => FFTerm.var (startId + i))
+      let bits := idxs.map (fun i => Bit.var (startId + i))
       let f := gen_bin_rep gconf sconf bits (FFTerm.var v.var)
       let senv' := setVar senv id (SymValue.simple (SimpleSymVal.ffvar { var := v.var, bits := some bits }))
       Except.ok (senv', bits, sconf.nextVarId, f)
@@ -85,7 +85,7 @@ def fetch_bin_rep {c : ZKConfig}
     (sconf : SymExecConfig c)
     (senv : SymEnv c)
     (s : SimpleExpr c)
-  : Except String (SymEnv c × List (FFTerm c) × Nat × FFFormula c) :=
+  : Except String (SymEnv c × Bits × Nat × FFFormula c) :=
   match s with
   | .var id =>
       match getVar senv id with

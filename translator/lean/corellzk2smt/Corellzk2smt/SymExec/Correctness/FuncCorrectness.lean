@@ -332,78 +332,6 @@ theorem mintFreshParams_contains_mono {c : ZKConfig} :
                 ((contains_insert_iff env p.name id sv).mpr (Or.inr hid))
 
 -- ---------------------------------------------------------------------------
--- `seFunc`'s entry symbolic environment carries no memoized binary representations, so it
--- trivially satisfies `ValidBinRep` w.r.t. the trivial context `FFFormula.true`.
--- ---------------------------------------------------------------------------
-
-/-- `mintFreshParam`'s minted symbolic value never carries a binary representation yet -- both
-    the `.ff` and `.array` cases construct fresh `.ffvar`s with `bits := none`. -/
-theorem mintFreshParam_symValue_noBits {c : ZKConfig} (nextVarId : Nat) (type : VarType)
-    (nv1 : Nat) (vs : List Var) (sv : SymValue c)
-    (h : mintFreshParam (c := c) nextVarId type = Except.ok (nv1, vs, sv)) :
-    SymValueNoBits sv := by
-  cases type with
-  | ff =>
-      simp only [mintFreshParam, Except.ok.injEq, Prod.mk.injEq] at h
-      rw [← h.2.2]
-      trivial
-  | array n =>
-      simp only [mintFreshParam, Except.ok.injEq, Prod.mk.injEq] at h
-      rw [← h.2.2]
-      intro sv' hsv'
-      simp only [List.mem_toArray, List.mem_map] at hsv'
-      obtain ⟨v, _, heq⟩ := hsv'
-      rw [← heq]
-      trivial
-
-/-- Folding a fixed `setVar id v0` step (same `v0` every time) over a list of ids preserves
-    "already `NoBits` everywhere", given `v0` itself is `NoBits` -- every id in the list ends up
-    mapped to `v0` (trivially `NoBits` by hypothesis), and every id outside the list is
-    untouched. -/
-theorem get?_constFoldl_noBits {c : ZKConfig} (v0 : SymValue c) (hv0 : SymValueNoBits v0) :
-    ∀ (l : List VarID) (env : SymEnv c),
-      (∀ id v, env.get? id = some v → SymValueNoBits v) →
-      ∀ id v, (l.foldl (fun e id' => Corellzk2smt.SymExec.Basic.setVar e id' v0) env).get? id
-        = some v → SymValueNoBits v := by
-  intro l
-  induction l with
-  | nil => intro env henv id v h; exact henv id v h
-  | cons id0 rest ih =>
-      intro env henv id v h
-      simp only [List.foldl_cons] at h
-      apply ih (Corellzk2smt.SymExec.Basic.setVar env id0 v0) ?_ id v h
-      intro id' v' hget'
-      by_cases heq : id' = id0
-      · subst heq
-        have hself : (Corellzk2smt.SymExec.Basic.setVar env id' v0).get? id' = some v0 := by
-          simp only [Corellzk2smt.SymExec.Basic.setVar, Std.TreeMap.get?_eq_getElem?,
-            Std.TreeMap.getElem?_insert_self]
-        rw [hself] at hget'
-        injection hget' with hget'
-        rw [← hget']; exact hv0
-      · have hne : id0 ≠ id' := Ne.symm heq
-        have hother : (Corellzk2smt.SymExec.Basic.setVar env id0 v0).get? id' = env.get? id' := by
-          simp only [Corellzk2smt.SymExec.Basic.setVar, Std.TreeMap.get?_eq_getElem?,
-            Std.TreeMap.getElem?_insert, Std.compare_eq_iff_eq, hne, if_false]
-        rw [hother] at hget'
-        exact henv id' v' hget'
-
-/-- `seFunc`'s `zeroSymEnv` (folding `.const 0` over `definedVarsOfFunc`, starting from
-    `emptySymEnv`) carries no memoized binary representation anywhere -- `.const` values are
-    always `NoBits`. -/
-theorem zeroSymEnv_noBits {c : ZKConfig} (vars : VarIDSet) :
-    ∀ id v, (vars.foldl (fun env id => Corellzk2smt.SymExec.Basic.setVar env id
-      (SymValue.simple (c := c) (SimpleSymVal.const 0))) emptySymEnv).get? id = some v →
-      SymValueNoBits v := by
-  intro id v h
-  rw [Std.TreeSet.foldl_eq_foldl_toList] at h
-  refine get?_constFoldl_noBits (SymValue.simple (SimpleSymVal.const 0)) trivial vars.toList
-    emptySymEnv (fun id' v' hget => ?_) id v h
-  simp only [emptySymEnv, Std.TreeMap.empty_eq_emptyc, Std.TreeMap.get?_eq_getElem?,
-    Std.TreeMap.getElem?_emptyc] at hget
-  exact absurd hget (by simp)
-
--- ---------------------------------------------------------------------------
 -- The initial environments `initEnv`/`initSymEnv`: the all-zero environment plus the global arrays
 -- ---------------------------------------------------------------------------
 
@@ -432,12 +360,6 @@ theorem symValVars_constArray {c : ZKConfig} (vs : List (FF c)) (var : Var) :
   · obtain ⟨v, _, rfl⟩ := List.mem_map.mp hx
     simp only [simpleValVars] at hvx
     exact absurd hvx Std.TreeSet.not_mem_emptyc
-
-theorem symValueNoBits_constArray {c : ZKConfig} (vs : List (FF c)) :
-    SymValueNoBits (SymValue.array (vs.map SimpleSymVal.const).toArray) := by
-  intro sv hsv
-  obtain ⟨v, _, rfl⟩ := List.mem_map.mp (List.mem_toArray.mp hsv)
-  trivial
 
 /-- Adding the global arrays to matching environments yields matching environments: they are
     arrays of constants, so the assignment is irrelevant. -/
@@ -520,94 +442,6 @@ theorem initSymEnv_contains {c : ZKConfig} (globals : Globals c) (f : Func c) (i
   rcases definedVarsOfFunc_subset_used (isGlobal globals) f id hid with h | ⟨hglob, h⟩
   · exact addGlobalsSym_contains_mono _ globals _ id (zeroSymEnv_contains _ id h)
   · exact addGlobalsSym_contains_of_used _ globals _ id hglob h
-
-theorem addGlobalsSym_noBits {c : ZKConfig} (used : VarIDSet) :
-    ∀ (globals : Globals c) (env : SymEnv c),
-      (∀ id v, env.get? id = some v → SymValueNoBits v) →
-      ∀ id v, (addGlobalsSym globals used env).get? id = some v → SymValueNoBits v := by
-  intro globals
-  induction globals with
-  | nil => intro env henv; exact henv
-  | cons g rest ih =>
-      intro env henv
-      simp only [addGlobalsSym]
-      split
-      · exact ih _ (get?_constFoldl_noBits _ (symValueNoBits_constArray g.2) [g.1] env henv)
-      · exact ih _ henv
-
-/-- `initSymEnv` carries no memoized binary representation anywhere. -/
-theorem initSymEnv_noBits {c : ZKConfig} (globals : Globals c) (f : Func c) :
-    ∀ id v, (initSymEnv globals f).get? id = some v → SymValueNoBits v :=
-  addGlobalsSym_noBits _ globals _ (zeroSymEnv_noBits _)
-
-/-- `mintFreshParams` never overwrites an entry with anything but a fresh, `NoBits` `.ffvar` (or
-    leaves untouched entries alone) -- so starting from an already-`NoBits` environment, the
-    output is `NoBits` everywhere too. -/
-theorem mintFreshParams_noBits_of_noBits {c : ZKConfig} :
-    ∀ (nextVarId : Nat) (params : List Param) (env : SymEnv c),
-      (∀ id v, env.get? id = some v → SymValueNoBits v) →
-      ∀ (nv : Nat) (vs : List Var) (env' : SymEnv c),
-        mintFreshParams (c := c) nextVarId params env = Except.ok (nv, vs, env') →
-        ∀ id v, env'.get? id = some v → SymValueNoBits v := by
-  intro nextVarId params
-  induction params generalizing nextVarId with
-  | nil =>
-      intro env henv nv vs env' heq id v h
-      simp only [mintFreshParams, Except.ok.injEq, Prod.mk.injEq] at heq
-      rw [← heq.2.2] at h
-      exact henv id v h
-  | cons p ps ih =>
-      intro env henv nv vs env' heq id v h
-      cases hmp : mintFreshParam (c := c) nextVarId p.type with
-      | error e => simp only [mintFreshParams, hmp] at heq; exact absurd heq (by simp)
-      | ok result =>
-          obtain ⟨nv1, vs1, sv⟩ := result
-          simp only [mintFreshParams, hmp] at heq
-          cases hrec : mintFreshParams (c := c) nv1 ps
-              (Corellzk2smt.SymExec.Basic.setVar env p.name sv) with
-          | error e => simp only [hrec] at heq; exact absurd heq (by simp)
-          | ok result2 =>
-              obtain ⟨nv2, vs2, env''⟩ := result2
-              simp only [hrec, Except.ok.injEq, Prod.mk.injEq] at heq
-              rw [← heq.2.2] at h
-              have hsv_noBits : SymValueNoBits sv :=
-                mintFreshParam_symValue_noBits nextVarId p.type nv1 vs1 sv hmp
-              have henv' : ∀ id' v', (Corellzk2smt.SymExec.Basic.setVar env p.name sv).get? id'
-                  = some v' → SymValueNoBits v' := by
-                intro id' v' hget'
-                by_cases heq2 : id' = p.name
-                · subst heq2
-                  have hself : (Corellzk2smt.SymExec.Basic.setVar env p.name sv).get? p.name
-                      = some sv := by
-                    simp only [Corellzk2smt.SymExec.Basic.setVar, Std.TreeMap.get?_eq_getElem?,
-                      Std.TreeMap.getElem?_insert_self]
-                  rw [hself] at hget'
-                  injection hget' with hget'
-                  rw [← hget']; exact hsv_noBits
-                · have hne : p.name ≠ id' := Ne.symm heq2
-                  have hother : (Corellzk2smt.SymExec.Basic.setVar env p.name sv).get? id'
-                      = env.get? id' := by
-                    simp only [Corellzk2smt.SymExec.Basic.setVar, Std.TreeMap.get?_eq_getElem?,
-                      Std.TreeMap.getElem?_insert, Std.compare_eq_iff_eq, hne, if_false]
-                  rw [hother] at hget'
-                  exact henv id' v' hget'
-              exact ih nv1 (Corellzk2smt.SymExec.Basic.setVar env p.name sv) henv' nv2 vs2 env''
-                hrec id v h
-
-/-- `seFunc`'s entry symbolic environment (`mintFreshParams` applied to `initSymEnv`) satisfies
-    `ValidBinRep` w.r.t. the trivial context `FFFormula.true` -- neither `initSymEnv`'s constants
-    nor `mintFreshParams`'s freshly-minted `.ffvar`s ever carry a memoized binary
-    representation, so there is nothing yet for any context to have to account for. This is the
-    `ctx` a function body's translation starts with. -/
-theorem seFunc_inSymEnv_validBinRep {c : ZKConfig} (gconf : GlobalConfig c)
-    (globals : Globals c) (params : List Param)
-    (f : Func c) (nv1 : Nat) (paramVars : List Var) (inSymEnv : SymEnv c)
-    (hmp : mintFreshParams (c := c) 0 params (initSymEnv globals f)
-        = Except.ok (nv1, paramVars, inSymEnv)) :
-    ValidBinRep gconf FFFormula.true inSymEnv :=
-  ValidBinRep_of_noBits gconf FFFormula.true inSymEnv
-    (mintFreshParams_noBits_of_noBits 0 params _ (initSymEnv_noBits globals f) nv1 paramVars
-      inSymEnv hmp)
 
 -- ---------------------------------------------------------------------------
 -- Array-general replacement for the old FF-only `EnvMatches_mintFreshParams_bindInParams`
@@ -2675,7 +2509,7 @@ theorem mem_symValVars_freshRetSymValue {c : ZKConfig} (start : Nat) (type : Var
       apply (mem_foldl_union_simpleValVars _ emptyVarSet (Var.ffv n)).mpr
       refine Or.inr ⟨n - start, by simpa using hi, ?_⟩
       rw [range_map_getD size (fun i => SimpleSymVal.ffvar
-        ({ var := start + i, bits := none } : FFVarWithBinRep c)) (n - start) hi default]
+        ({ var := start + i, bits := none } : FFVarWithBinRep)) (n - start) hi default]
       have hn : start + (n - start) = n := by omega
       simp only [simpleValVars, hn]
       exact Std.TreeSet.mem_insert_self ..
@@ -3311,15 +3145,15 @@ theorem seFunc_f_params_split {c : ZKConfig} (gconf : GlobalConfig c) (globals :
     (specs : List (FuncSpec c))
     (fname : FName) (md : FuncMD) (func : Func c) (p' : Prog c)
     (hfetch : fetchFunc p fname = Except.ok (FuncWithMD.mk md func, p'))
-    (H_simple : ∀ (sconf : SymExecConfig c) (ctx : FFFormula c) (i : ComWithMD c),
-      TranslatesCorrectly gconf sconf specs ctx (fun env => evalSimpleCmd gconf env i)
+    (H_simple : ∀ (sconf : SymExecConfig c) (i : ComWithMD c),
+      TranslatesCorrectly gconf sconf specs (fun env => evalSimpleCmd gconf env i)
         (fun symEnv => seSimpleCmd gconf sconf symEnv specs i))
-    (H_funcCall : ∀ (sconf : SymExecConfig c) (ctx : FFFormula c) (fname' : FName)
+    (H_funcCall : ∀ (sconf : SymExecConfig c) (fname' : FName)
         (args : List (SimpleExpr c))
         (outs : List VarID) (md' : FuncMD) (func' : Func c) (p'' : Prog c),
       fetchFunc p' fname' = Except.ok (FuncWithMD.mk md' func', p'') →
       (match func' with | Func.mk _ _ rets _ => outs.length = rets.length) →
-      TranslatesCorrectly gconf sconf specs ctx
+      TranslatesCorrectly gconf sconf specs
         (fun env => evalFuncCallCmd gconf globals p' fname' args outs env)
         (fun symEnv => seFuncCall gconf sconf symEnv specs fname' args outs))
     (H_simple_domain : ∀ (sconf : SymExecConfig c) (symEnv : SymEnv c) (vars : VarIDSet)
@@ -3381,12 +3215,10 @@ theorem seFunc_f_params_split {c : ZKConfig} (gconf : GlobalConfig c) (globals :
                 (definedVarsCmds_subset_definedVarsOfFunc name params rets body id hid)
               exact mintFreshParams_contains_mono 0 params _ nv1 paramVars inSymEnv hmp id hzero
             obtain ⟨_hbs_in, hbs_mono, _hbs_fresh, _hbs_below,
-              _hbs_outbelow, _hbs_outfresh, _hbs_validBinRep, _hbs_sound, _hbs_complete⟩ :=
+              _hbs_outbelow, _hbs_outfresh, _hbs_sound, _hbs_complete⟩ :=
               seCmds_correct gconf globals p' specs H_simple H_funcCall H_simple_domain hspecs_cover
                 hspecs_rets_cover (params.foldl (fun acc pm => acc.insert pm.name) emptyVarIDSet)
-                { nextVarId := nv1, globals := globals } FFFormula.true body inSymEnv hinSymEnv_below
-                (seFunc_inSymEnv_validBinRep gconf globals params
-                  (Func.mk name params rets body) nv1 paramVars inSymEnv hmp)
+                { nextVarId := nv1, globals := globals } body inSymEnv hinSymEnv_below
                 hbody_pre bodySpec hbs
             set paramVarSet : VarSet := paramVars.foldl (fun acc v => acc.insert v) emptyVarSet
               with hParamVarSet_def
@@ -3452,15 +3284,15 @@ theorem seFunc_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
     (fname : FName) (md : FuncMD) (func : Func c) (p' : Prog c)
     (hfetch : fetchFunc p fname = Except.ok (FuncWithMD.mk md func, p'))
     (hnodup_p : hasDupFuncNames p = false)
-    (H_simple : ∀ (sconf : SymExecConfig c) (ctx : FFFormula c) (i : ComWithMD c),
-      TranslatesCorrectly gconf sconf specs ctx (fun env => evalSimpleCmd gconf env i)
+    (H_simple : ∀ (sconf : SymExecConfig c) (i : ComWithMD c),
+      TranslatesCorrectly gconf sconf specs (fun env => evalSimpleCmd gconf env i)
         (fun symEnv => seSimpleCmd gconf sconf symEnv specs i))
-    (H_funcCall : ∀ (sconf : SymExecConfig c) (ctx : FFFormula c) (fname' : FName)
+    (H_funcCall : ∀ (sconf : SymExecConfig c) (fname' : FName)
         (args : List (SimpleExpr c))
         (outs : List VarID) (md' : FuncMD) (func' : Func c) (p'' : Prog c),
       fetchFunc p' fname' = Except.ok (FuncWithMD.mk md' func', p'') →
       (match func' with | Func.mk _ _ rets _ => outs.length = rets.length) →
-      TranslatesCorrectly gconf sconf specs ctx
+      TranslatesCorrectly gconf sconf specs
         (fun env => evalFuncCallCmd gconf globals p' fname' args outs env)
         (fun symEnv => seFuncCall gconf sconf symEnv specs fname' args outs))
     (H_simple_domain : ∀ (sconf : SymExecConfig c) (symEnv : SymEnv c) (vars : VarIDSet)
@@ -3549,12 +3381,10 @@ theorem seFunc_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
                 (definedVarsCmds_subset_definedVarsOfFunc name params rets body id hid)
               exact mintFreshParams_contains_mono 0 params _ nv1 paramVars inSymEnv hmp id hzero
             obtain ⟨hbs_in, hbs_mono, hbs_fresh, hbs_below,
-              hbs_outbelow, hbs_outfresh, _hbs_validBinRep, hbs_sound, hbs_complete⟩ :=
+              hbs_outbelow, hbs_outfresh, hbs_sound, hbs_complete⟩ :=
               seCmds_correct gconf globals p' specs H_simple H_funcCall H_simple_domain hspecs_cover
                 hspecs_rets_cover (params.foldl (fun acc pm => acc.insert pm.name) emptyVarIDSet)
-                { nextVarId := nv1, globals := globals } FFFormula.true body inSymEnv hinSymEnv_below
-                (seFunc_inSymEnv_validBinRep gconf globals params
-                  (Func.mk name params rets body) nv1 paramVars inSymEnv hmp)
+                { nextVarId := nv1, globals := globals } body inSymEnv hinSymEnv_below
                 hbody_pre bodySpec hbs
             have hcore : ∀ (argVals : List (Value c)), ValuesMatchParams argVals params →
                 ∃ env0, bindInParams
@@ -4482,12 +4312,12 @@ theorem forall₂_symValMatches_constToSymValue {c : ZKConfig} (assignment : Ass
 /-- Evaluating a call using the concrete semantics is a correct translation of it: the arguments
     are constants, so the call returns the same values for any assignment. -/
 theorem seFuncCallConcrete_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c)
-    (p : Prog c) (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c)
+    (p : Prog c) (specs : List (FuncSpec c)) (sconf : SymExecConfig c)
     (fname : FName) (rets : List Param) (args : List (SimpleExpr c)) (outs : List VarID) :
-    TranslatesCorrectly gconf sconf specs ctx
+    TranslatesCorrectly gconf sconf specs
       (fun env => evalFuncCallCmd gconf globals p fname args outs env)
       (fun symEnv => seFuncCallConcrete gconf sconf symEnv globals p fname rets args outs) := by
-  intro symEnv hbelow _hvalid spec hspec_eq
+  intro symEnv hbelow spec hspec_eq
   obtain ⟨_, argSymVals, argVals, outVals, outSymEnv, hargs, hconsts, heval, hset, rfl⟩ :=
     seFuncCallConcrete_ok gconf sconf symEnv globals p fname rets args outs spec hspec_eq
   have hvars_out : ∀ v ∈ symEnvVars outSymEnv, v ∈ symEnvVars symEnv := by
@@ -4518,7 +4348,7 @@ theorem seFuncCallConcrete_correct {c : ZKConfig} (gconf : GlobalConfig c) (glob
     simp only [evalFuncCallCmd, hvs, hvs_eq, heval, henv']
   refine ⟨rfl, le_refl _, fun v hv => absurd hv (hvars_f v), fun v hv => absurd hv (hvars_f v),
     fun v hv => hbelow v (hvars_out v hv), fun v hv => Or.inl (hvars_out v hv),
-    ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+    ?_, ?_⟩
   · intro env assignment hmatch env' hc
     obtain ⟨env'', hc', hmatch'⟩ := hmain env assignment hmatch
     have : env'' = env' := by injection hc'.symm.trans hc
@@ -4531,13 +4361,13 @@ theorem seFuncCallConcrete_correct {c : ZKConfig} (gconf : GlobalConfig c) (glob
 /-- `seFuncCallConcrete_correct`, for `seFuncCall`. -/
 theorem seFuncCall_correct_of_evalProg {c : ZKConfig} (gconf : GlobalConfig c)
     (globals : Globals c) (p : Prog c) (specs : List (FuncSpec c)) (sconf : SymExecConfig c)
-    (ctx : FFFormula c) (fname : FName) (args : List (SimpleExpr c)) (outs : List VarID)
+    (fname : FName) (args : List (SimpleExpr c)) (outs : List VarID)
     (fspec : FuncSpec c) (hspec_eq : fetchFuncSpec specs fname = Except.ok fspec)
     (heval : fspec.evalProg = some (globals, p)) :
-    TranslatesCorrectly gconf sconf specs ctx
+    TranslatesCorrectly gconf sconf specs
       (fun env => evalFuncCallCmd gconf globals p fname args outs env)
       (fun symEnv => seFuncCall gconf sconf symEnv specs fname args outs) := by
-  have h := seFuncCallConcrete_correct gconf globals p specs sconf ctx fname fspec.rets args outs
+  have h := seFuncCallConcrete_correct gconf globals p specs sconf fname fspec.rets args outs
   have heq : (fun symEnv => seFuncCall gconf sconf symEnv specs fname args outs) =
       (fun symEnv => seFuncCallConcrete gconf sconf symEnv globals p fname fspec.rets args
         outs) := by
@@ -4554,19 +4384,19 @@ theorem seFuncCall_correct_of_evalProg {c : ZKConfig} (gconf : GlobalConfig c)
     bookkeeping to begin with; only the referenced theorems (and hence the conclusion's own
     `TranslatesCorrectly`) are the new, conditional ones. -/
 theorem seFuncCall_correct_via_seFunc {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c) (p : Prog c)
-    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c)
     (fname : FName) (md : FuncMD) (func : Func c) (p' : Prog c)
     (hfetch : fetchFunc p fname = Except.ok (FuncWithMD.mk md func, p'))
     (hnodup_p : hasDupFuncNames p = false)
-    (H_simple : ∀ (sconf : SymExecConfig c) (ctx : FFFormula c) (i : ComWithMD c),
-      TranslatesCorrectly gconf sconf specs ctx (fun env => evalSimpleCmd gconf env i)
+    (H_simple : ∀ (sconf : SymExecConfig c) (i : ComWithMD c),
+      TranslatesCorrectly gconf sconf specs (fun env => evalSimpleCmd gconf env i)
         (fun symEnv => seSimpleCmd gconf sconf symEnv specs i))
-    (H_funcCall : ∀ (sconf : SymExecConfig c) (ctx : FFFormula c) (fname' : FName)
+    (H_funcCall : ∀ (sconf : SymExecConfig c) (fname' : FName)
         (args : List (SimpleExpr c))
         (outs : List VarID) (md' : FuncMD) (func' : Func c) (p'' : Prog c),
       fetchFunc p' fname' = Except.ok (FuncWithMD.mk md' func', p'') →
       (match func' with | Func.mk _ _ rets _ => outs.length = rets.length) →
-      TranslatesCorrectly gconf sconf specs ctx
+      TranslatesCorrectly gconf sconf specs
         (fun env => evalFuncCallCmd gconf globals p' fname' args outs env)
         (fun symEnv => seFuncCall gconf sconf symEnv specs fname' args outs))
     (H_simple_domain : ∀ (sconf : SymExecConfig c) (symEnv : SymEnv c) (vars : VarIDSet)
@@ -4584,7 +4414,7 @@ theorem seFuncCall_correct_via_seFunc {c : ZKConfig} (gconf : GlobalConfig c) (g
     (hspecs_wf : ∀ spec ∈ specs, spec.f.name = spec.name)
     (fspec : FuncSpec c) (hseFunc_eq : seFunc gconf globals specs func = Except.ok fspec)
     (args : List (SimpleExpr c)) (outs : List VarID) :
-    TranslatesCorrectly gconf sconf (fspec :: specs) ctx
+    TranslatesCorrectly gconf sconf (fspec :: specs)
       (fun env => evalFuncCallCmd gconf globals p fname args outs env)
       (fun symEnv => seFuncCall gconf sconf symEnv (fspec :: specs) fname args outs) := by
   cases func with
@@ -4599,7 +4429,7 @@ theorem seFuncCall_correct_via_seFunc {c : ZKConfig} (gconf : GlobalConfig c) (g
       obtain ⟨hspec_retsShape, _hnamesBelow, H_specCorrect⟩ := seFunc_correct gconf globals p specs fname
         md (Func.mk name params rets body) p' hfetch hnodup_p H_simple H_funcCall H_simple_domain
         H_simple_names_below hspecs_cover hspecs_rets_cover hspecs_wf fspec hseFunc_eq
-      exact seFuncCall_correct gconf globals p (fspec :: specs) sconf ctx fname args outs fspec hspec_eq
+      exact seFuncCall_correct gconf globals p (fspec :: specs) sconf fname args outs fspec hspec_eq
         hdef hspec_retsShape (by simpa only [macrosOf, hdef] using H_specCorrect)
 
 end Corellzk2smt.SymExec.Correctness.FuncCorrectness

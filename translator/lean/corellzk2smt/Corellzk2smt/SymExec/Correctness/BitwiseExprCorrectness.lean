@@ -23,53 +23,53 @@ open Corellzk2smt.FFConstraints.Basic
 open Corellzk2smt.SymExec.Correctness.Lemmas
 
 theorem seExprBitwiseAND_correct {c : ZKConfig} (gconf : GlobalConfig c)
-    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD)
     (e1 e2 : SimpleExpr c) :
-    TranslatesExprCorrectly gconf sconf specs ctx
+    TranslatesExprCorrectly gconf sconf specs
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.and e1 e2))
       (fun symEnv => seExprBitwiseAND md gconf sconf symEnv specs e1 e2) := by
   sorry
 
 theorem seExprBitwiseOR_correct {c : ZKConfig} (gconf : GlobalConfig c)
-    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD)
     (e1 e2 : SimpleExpr c) :
-    TranslatesExprCorrectly gconf sconf specs ctx
+    TranslatesExprCorrectly gconf sconf specs
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.or e1 e2))
       (fun symEnv => seExprBitwiseOR md gconf sconf symEnv specs e1 e2) := by
   sorry
 
 theorem seExprBitwiseXOR_correct {c : ZKConfig} (gconf : GlobalConfig c)
-    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD)
     (e1 e2 : SimpleExpr c) :
-    TranslatesExprCorrectly gconf sconf specs ctx
+    TranslatesExprCorrectly gconf sconf specs
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.xor e1 e2))
       (fun symEnv => seExprBitwiseXOR md gconf sconf symEnv specs e1 e2) := by
   sorry
 
 theorem seExprBitwiseNOT_correct {c : ZKConfig} (gconf : GlobalConfig c)
-    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD)
     (e1 : SimpleExpr c) :
-    TranslatesExprCorrectly gconf sconf specs ctx
+    TranslatesExprCorrectly gconf sconf specs
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env (Expr.uop UnOp.not e1))
       (fun symEnv => seExprBitwiseNOT md gconf sconf symEnv specs e1) := by
   sorry
 
 theorem seExprBitwiseSHL_correct {c : ZKConfig} (gconf : GlobalConfig c)
-    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD)
     (e1 e2 : SimpleExpr c) :
-    TranslatesExprCorrectly gconf sconf specs ctx
+    TranslatesExprCorrectly gconf sconf specs
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.shl e1 e2))
       (fun symEnv => seExprBitwiseSHL md gconf sconf symEnv specs e1 e2) := by
   sorry
 
 theorem seExprBitwiseSHR_correct {c : ZKConfig} (gconf : GlobalConfig c)
-    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD)
     (e1 e2 : SimpleExpr c) :
-    TranslatesExprCorrectly gconf sconf specs ctx
+    TranslatesExprCorrectly gconf sconf specs
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.shr e1 e2))
       (fun symEnv => seExprBitwiseSHR md gconf sconf symEnv specs e1 e2) := by

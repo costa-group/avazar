@@ -7,15 +7,11 @@ import Corellzk2smt.Language.Core.Semantics.Basic
 import Corellzk2smt.FFConstraints.Lemmas
 
 /-!
-Correctness of a variable's binary representation (`FFVarWithBinRep.bits`, `SymExec/Basic.lean`)
--- the ground-truth relation an emitted `BinRep(x, bits_of_x)` formula is meant to guarantee,
-needed to let `TranslatesCorrectly` carry a "these bits are correct" context forward from the step
-that minted them to any later step that just reuses them without re-asserting it. `BinRep` itself
-just builds the formula (a purely term-level construction of `x`/`bitsOfX`, no assignment/macros
-needed to build it); `ValidBinRep*` below is what actually evaluates it against an
-assignment/macro list to check it holds. Left as `FFFormula.true` for now (deliberately, per the
-incremental plan) -- filled in with the real term structure once `SymExec/BinaryExpansion.lean`'s
-encoding itself is written.
+What it means for the binary representation stored with a variable (`FFVarWithBinRep.bits`,
+`SymExec/Basic.lean`) to be correct: under the assignment, the stored bits are the bits of the
+value of the variable. This is part of `simpleValMatches` (`Lemmas.lean`), so every step of the
+symbolic execution can assume it for the bits it finds in the symbolic environment, and has to
+prove it for the bits it stores there. The second part of the file is about `bool_ffterm`.
 -/
 
 namespace Corellzk2smt.SymExec.Correctness.BinaryExpansionCorrectness
@@ -28,131 +24,63 @@ open Corellzk2smt.SymExec.BinaryExpansion
 open Corellzk2smt.Language.Core.Semantics.Basic
 open Corellzk2smt.FFConstraints.Lemmas
 
-/-- The formula whose satisfiability is exactly "`bitsOfX` is `x`'s correct binary representation
-    (least-significant bit first): `x` is the weighted sum of `bitsOfX`, each of which is itself 0
-    or 1." `TODO`: fill in the real definition once `SymExec/BinaryExpansion.lean` is written. -/
-def BinRep {c : ZKConfig} (_gconf : GlobalConfig c) (_x : FFTerm c)
-    (_bitsOfX : List (FFTerm c)) : FFFormula c :=
-  FFFormula.true
+/-- The number represented by a list of bits, the least significant bit is the first one. -/
+def bitsToNat (bs : List Bool) : Nat :=
+  match bs with
+  | [] => 0
+  | b :: rest => b.toNat + 2 * bitsToNat rest
 
-/-- Whichever binary representation `sv` itself carries (if any) is a correct one for its own
-    variable, under `assignment` -- vacuously `True` for a `.const` (nothing to check) or an
-    as-yet-uncomputed/decided-unneeded `.bits`. `BinRep`'s formula is evaluated against an empty
-    macro list: a binary-representation formula is purely local arithmetic over `x`/`bitsOfX`,
-    never a macro call. -/
-def ValidBinRepSimple {c : ZKConfig} (gconf : GlobalConfig c) (assignment : Assignment c)
-    (sv : SimpleSymVal c) : Prop :=
-  match sv with
-  | .const _ => True
-  | .ffvar vbr =>
-    match vbr.bits with
-    | some bs =>
-        evalFormula gconf assignment (BinRep gconf (FFTerm.var vbr.var) bs) [] = Except.ok true
-    | none => True
+/-- A stored bit has the value `b` under an assignment. In particular, the value of a variable
+    has to be 0 or 1. -/
+def bitMatches {c : ZKConfig} (assignment : Assignment c) (bit : Bit) (b : Bool) : Prop :=
+  match bit with
+  | .const b' => b' = b
+  | .var v    => assignment.ff v = if b then 1 else 0
 
-/-- `ValidBinRepSimple`, lifted to a full `SymValue` -- pointwise over every element for an
-    array, matching `symValMatches`'s own `.simple`/`.array` case split. -/
-def ValidBinRepValue {c : ZKConfig} (gconf : GlobalConfig c) (assignment : Assignment c)
-    (v : SymValue c) : Prop :=
-  match v with
-  | .simple sv => ValidBinRepSimple gconf assignment sv
-  | .array arr => ∀ sv ∈ arr, ValidBinRepSimple gconf assignment sv
+/-- The stored bits are the bits of `v` under an assignment. The number they represent is `v`
+    itself, not only equal to `v` modulo the prime, so there is only one possible value for each
+    bit. The missing bits, up to `c.k`, are 0. -/
+def bitsMatch {c : ZKConfig} (assignment : Assignment c) (bits : Bits) (v : FF c) : Prop :=
+  bits.length ≤ c.k ∧
+  ∃ bs : List Bool, List.Forall₂ (bitMatches assignment) bits bs ∧ bitsToNat bs = v.val
 
-/-- `ctx` correctly accounts for every binary representation currently memoized in `symEnv`: any
-    assignment satisfying `ctx` already guarantees every entry's own binary representation, if it
-    has one (including array elements), is a correct one. This is the invariant
-    `TranslatesCorrectly` will carry forward as its `ctx` parameter -- established as
-    `FFFormula.true` at the start of a function body (no bits memoized yet), and strengthened to
-    `ctx.and spec.f` after each step that succeeds. `ctx` itself is evaluated against an empty
-    macro list, same reason as `ValidBinRepSimple`. -/
-def ValidBinRep {c : ZKConfig} (gconf : GlobalConfig c) (ctx : FFFormula c) (symEnv : SymEnv c) :
+/-- `bitsMatch` for an optional binary representation, there is nothing to check if the bits have
+    not been computed yet. -/
+def optBitsMatch {c : ZKConfig} (assignment : Assignment c) (bits : Option Bits) (v : FF c) :
     Prop :=
-  ∀ (assignment : Assignment c), evalFormula gconf assignment ctx [] = Except.ok true →
-    ∀ id v, symEnv.get? id = some v → ValidBinRepValue gconf assignment v
+  match bits with
+  | none      => True
+  | some bits => bitsMatch assignment bits v
 
--- ---------------------------------------------------------------------------
--- A value with no memoized bits trivially satisfies `ValidBinRep*`, for any context
--- ---------------------------------------------------------------------------
+/-- The term of a stored bit evaluates to the value of the bit. -/
+theorem evalTerm_bitToTerm {c : ZKConfig} (gconf : GlobalConfig c) (assignment : Assignment c)
+    (ms : List (FFMacro c)) (bit : Bit) (b : Bool) (h : bitMatches assignment bit b) :
+    evalTerm gconf assignment bit.toTerm ms = Except.ok (if b then 1 else 0) := by
+  cases bit with
+  | const b' =>
+      simp only [bitMatches] at h
+      subst h
+      cases b' <;> simp [Bit.toTerm, evalTerm]
+  | var v =>
+      simp only [bitMatches] at h
+      simp only [Bit.toTerm, evalTerm, h]
 
-/-- `sv` carries no binary representation yet: either a constant (nothing to check, ever) or an
-    `.ffvar` whose `bits` hasn't been computed. -/
-def SimpleSymValNoBits {c : ZKConfig} (sv : SimpleSymVal c) : Prop :=
-  match sv with
-  | .const _ => True
-  | .ffvar vbr => vbr.bits = none
-
-/-- `SimpleSymValNoBits`, lifted to a full `SymValue` -- pointwise over every element for an
-    array, matching `ValidBinRepValue`'s own case split. -/
-def SymValueNoBits {c : ZKConfig} (v : SymValue c) : Prop :=
-  match v with
-  | .simple sv => SimpleSymValNoBits sv
-  | .array arr => ∀ sv ∈ arr, SimpleSymValNoBits sv
-
-/-- A `SimpleSymVal` with no memoized bits trivially satisfies `ValidBinRepSimple`, for any
-    assignment -- there is nothing yet to check. -/
-theorem ValidBinRepSimple_of_noBits {c : ZKConfig} (gconf : GlobalConfig c)
-    (assignment : Assignment c) (sv : SimpleSymVal c) (h : SimpleSymValNoBits sv) :
-    ValidBinRepSimple gconf assignment sv := by
-  cases sv with
-  | const _ => trivial
-  | ffvar vbr =>
-      simp only [SimpleSymValNoBits] at h
-      simp only [ValidBinRepSimple, h]
-
-/-- `ValidBinRepSimple_of_noBits`, lifted to a full `SymValue`. -/
-theorem ValidBinRepValue_of_noBits {c : ZKConfig} (gconf : GlobalConfig c)
-    (assignment : Assignment c) (v : SymValue c) (h : SymValueNoBits v) :
-    ValidBinRepValue gconf assignment v := by
-  cases v with
-  | simple sv => exact ValidBinRepSimple_of_noBits gconf assignment sv h
-  | array arr =>
-      intro sv hsv
-      exact ValidBinRepSimple_of_noBits gconf assignment sv (h sv hsv)
-
-/-- A symbolic environment none of whose entries carry any memoized bits yet satisfies
-    `ValidBinRep` for *any* context -- there is nothing yet for any context to have to account
-    for. In particular this holds for `ctx := FFFormula.true`, which is exactly the context a
-    function body starts translation with. -/
-theorem ValidBinRep_of_noBits {c : ZKConfig} (gconf : GlobalConfig c) (ctx : FFFormula c)
-    (symEnv : SymEnv c) (h : ∀ id v, symEnv.get? id = some v → SymValueNoBits v) :
-    ValidBinRep gconf ctx symEnv := by
-  intro assignment _hctx id v hv
-  exact ValidBinRepValue_of_noBits gconf assignment v (h id v hv)
-
--- ---------------------------------------------------------------------------
--- `ValidBinRep` is, as of today, unconditionally true -- `BinRep` is still the placeholder
--- `FFFormula.true`, and `evalFormula`'s `.true` case is `Except.ok true` regardless of the
--- assignment, so `ValidBinRepSimple`'s `some bs` branch holds no matter what `bs` actually is.
--- This will stop being true once `BinRep` gets its real definition -- every call site below
--- should be revisited then.
--- ---------------------------------------------------------------------------
-
-/-- `ValidBinRepSimple` holds for *any* `sv`/`assignment`, as of today -- see the section header
-    above. -/
-theorem ValidBinRepSimple_trivial {c : ZKConfig} (gconf : GlobalConfig c)
-    (assignment : Assignment c) (sv : SimpleSymVal c) : ValidBinRepSimple gconf assignment sv := by
-  cases sv with
-  | const _ => trivial
-  | ffvar vbr =>
-      simp only [ValidBinRepSimple]
-      cases vbr.bits with
-      | none => trivial
-      | some bs => simp [BinRep, evalFormula]
-
-/-- `ValidBinRepValue_trivial`, lifted from `ValidBinRepSimple_trivial`. -/
-theorem ValidBinRepValue_trivial {c : ZKConfig} (gconf : GlobalConfig c)
-    (assignment : Assignment c) (v : SymValue c) : ValidBinRepValue gconf assignment v := by
-  cases v with
-  | simple sv => exact ValidBinRepSimple_trivial gconf assignment sv
-  | array arr => intro sv _hsv; exact ValidBinRepSimple_trivial gconf assignment sv
-
-/-- `ValidBinRep` holds for *any* `ctx`/`symEnv`, as of today -- see the section header above.
-    The one-line discharge every new `ValidBinRep` proof obligation introduced by threading `ctx`
-    through `TranslatesCorrectly` can use, until `BinRep` gets its real definition. -/
-theorem ValidBinRep_trivial {c : ZKConfig} (gconf : GlobalConfig c) (ctx : FFFormula c)
-    (symEnv : SymEnv c) : ValidBinRep gconf ctx symEnv := by
-  intro assignment _hctx id v _hv
-  exact ValidBinRepValue_trivial gconf assignment v
+/-- `bitsMatch` only depends on the values of the variables that appear in the bits. -/
+theorem bitsMatch_congr {c : ZKConfig} (a a' : Assignment c) (bits : Bits) (v : FF c)
+    (hagree : ∀ n, Bit.var n ∈ bits → a'.ff n = a.ff n)
+    (h : bitsMatch a bits v) : bitsMatch a' bits v := by
+  obtain ⟨hlen, bs, hbs, hval⟩ := h
+  refine ⟨hlen, bs, ?_, hval⟩
+  clear hlen hval
+  induction hbs with
+  | nil => exact List.Forall₂.nil
+  | @cons bit b bits bs hd _tl ih =>
+      refine List.Forall₂.cons ?_ (ih (fun n hn => hagree n (List.mem_cons_of_mem _ hn)))
+      cases bit with
+      | const b' => exact hd
+      | var n =>
+          simp only [bitMatches] at hd ⊢
+          rw [hagree n (List.mem_cons_self ..), hd]
 
 -- ---------------------------------------------------------------------------
 -- `bool_ffterm` (`SymExec/BinaryExpansion.lean`) -- "this term's value is 0 or 1," under whichever

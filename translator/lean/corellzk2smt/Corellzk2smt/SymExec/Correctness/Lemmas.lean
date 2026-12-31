@@ -173,15 +173,18 @@ theorem setVars_length_of_ok {c : ZKConfig} :
 
 /-- A simple symbolic value matches a concrete FF value under an assignment: a constant
     matches iff it equals the value exactly; a symbolic variable matches iff the assignment
-    gives it exactly that value. The cached binary expansion (`FFVarWithBinRep.bits`) is
-    deliberately ignored here -- whether those bits actually decompose the value is a separate
-    concern, to be layered on later as its own side-condition rather than folded into what
-    "the right value" means. -/
+    gives it exactly that value, and the binary representation stored with it (if any) is the one
+    of that value (`optBitsMatch`, `BinaryExpansionCorrectness.lean`). -/
 def simpleValMatches {c : ZKConfig} (assignment : Assignment c) (sv : SimpleSymVal c)
     (v : FF c) : Prop :=
   match sv with
   | .const v'  => v' = v
-  | .ffvar vbr => assignment.ff vbr.var = v
+  | .ffvar vbr => assignment.ff vbr.var = v ∧ optBitsMatch assignment vbr.bits v
+
+/-- For a variable without a binary representation, only the value of the variable matters. -/
+theorem simpleValMatches_noBits {c : ZKConfig} (assignment : Assignment c) (x : FFVar) (v : FF c) :
+    simpleValMatches assignment (.ffvar ⟨x, none⟩) v ↔ assignment.ff x = v := by
+  simp only [simpleValMatches, optBitsMatch, and_true]
 
 /-- A symbolic value matches a concrete value: scalars via `simpleValMatches`; arrays
     pointwise, which also forces them to have the same size (`List.Forall₂`). -/
@@ -339,140 +342,6 @@ theorem seFuncCallConcrete_ok {c : ZKConfig} (gconf : GlobalConfig c) (sconf : S
             exact ⟨argSymVals, argVals, outVals, outSymEnv, rfl, h2, h3, h4, h.symm⟩
   · rw [if_neg hlen] at h; simp at h
 
-/-- The concrete value a simple symbolic value denotes under a given assignment: a constant
-    decodes to itself; a symbolic variable decodes to whatever the assignment gives it. This is
-    the "obvious" inverse of `simpleValMatches` -- `simpleValMatches a sv (decodeSimpleVal a sv)`
-    holds unconditionally, by construction (see `decodeSimpleVal_matches`). -/
-def decodeSimpleVal {c : ZKConfig} (a : Assignment c) (sv : SimpleSymVal c) : FF c :=
-  match sv with
-  | .const v   => v
-  | .ffvar vbr => a.ff vbr.var
-
-/-- The concrete value a symbolic value denotes under a given assignment, pointwise for
-    arrays. -/
-def decodeSymValue {c : ZKConfig} (a : Assignment c) (sv : SymValue c) : Value c :=
-  match sv with
-  | .simple s   => .scalar (decodeSimpleVal a s)
-  | .array arr  => .array (arr.map (decodeSimpleVal a))
-
-theorem decodeSimpleVal_matches {c : ZKConfig} (a : Assignment c) (sv : SimpleSymVal c) :
-    simpleValMatches a sv (decodeSimpleVal a sv) := by
-  cases sv <;> simp [simpleValMatches, decodeSimpleVal]
-
-theorem decodeSymValue_matches {c : ZKConfig} (a : Assignment c) (sv : SymValue c) :
-    symValMatches a sv (decodeSymValue a sv) := by
-  cases sv with
-  | simple s => simp only [symValMatches, decodeSymValue]; exact decodeSimpleVal_matches a s
-  | array arr =>
-      simp only [symValMatches, decodeSymValue, Array.toList_map]
-      induction arr.toList with
-      | nil => exact List.Forall₂.nil
-      | cons hd tl ih => exact List.Forall₂.cons (decodeSimpleVal_matches a hd) ih
-
-/-- `decodeSymEnv` builds a concrete `Env` from a `SymEnv` by decoding every entry under a
-    fixed assignment. Built via a plain `List.foldl` over `env.toList` (rather than
-    `Std.TreeMap.foldl` directly) so its `.get?`/`.contains` behavior can be established by
-    ordinary list induction, mirroring `mergeSymEnvKeys_domain`'s style. -/
-def decodeSymEnv {c : ZKConfig} (a : Assignment c) (env : SymEnv c) : Env c :=
-  env.toList.foldl
-    (fun acc p => Corellzk2smt.Language.Core.Semantics.Basic.setVar acc p.1 (decodeSymValue a p.2))
-    (emptyEnv c)
-
-theorem decodeSymEnv_domain_list {c : ZKConfig} (a : Assignment c) :
-    ∀ (l : List (VarID × SymValue c)) (init : Env c) (id : VarID),
-      (l.foldl (fun acc p =>
-          Corellzk2smt.Language.Core.Semantics.Basic.setVar acc p.1 (decodeSymValue a p.2))
-          init).contains id
-        ↔ (id ∈ l.map Prod.fst ∨ init.contains id) := by
-  intro l
-  induction l with
-  | nil => intro init id; simp
-  | cons p rest ih =>
-      intro init id
-      simp only [List.foldl_cons, List.map_cons, List.mem_cons]
-      rw [ih (Corellzk2smt.Language.Core.Semantics.Basic.setVar init p.1
-        (decodeSymValue a p.2)) id]
-      simp only [Corellzk2smt.Language.Core.Semantics.Basic.setVar, contains_insert_iff]
-      tauto
-
-/-- Folding over a list that never mentions `id` never disturbs `id`'s value in the
-    accumulator. -/
-theorem decodeSymEnv_get?_frame_list {c : ZKConfig} (a : Assignment c) :
-    ∀ (l : List (VarID × SymValue c)) (id : VarID), id ∉ l.map Prod.fst →
-      ∀ (init : Env c),
-        (l.foldl (fun acc p =>
-            Corellzk2smt.Language.Core.Semantics.Basic.setVar acc p.1 (decodeSymValue a p.2))
-            init).get? id
-          = init.get? id := by
-  intro l
-  induction l with
-  | nil => intro id _ init; rfl
-  | cons p rest ih =>
-      intro id hid init
-      simp only [List.foldl_cons]
-      have hne : id ≠ p.1 := fun h => hid (h ▸ List.mem_map_of_mem (List.mem_cons_self ..))
-      rw [ih id (fun h => hid (List.mem_cons_of_mem _ h))
-        (Corellzk2smt.Language.Core.Semantics.Basic.setVar init p.1 (decodeSymValue a p.2))]
-      simp only [Corellzk2smt.Language.Core.Semantics.Basic.setVar, Std.TreeMap.get?_eq_getElem?,
-        Std.TreeMap.getElem?_insert]
-      rw [if_neg (by simp [hne, Ne.symm hne])]
-
-theorem decodeSymEnv_get?_list {c : ZKConfig} (a : Assignment c) :
-    ∀ (l : List (VarID × SymValue c)), (l.map Prod.fst).Nodup →
-      ∀ (init : Env c) (id : VarID) (sv : SymValue c), (id, sv) ∈ l →
-        (l.foldl (fun acc p =>
-            Corellzk2smt.Language.Core.Semantics.Basic.setVar acc p.1 (decodeSymValue a p.2))
-            init).get? id
-          = some (decodeSymValue a sv) := by
-  intro l
-  induction l with
-  | nil => intro _ init id sv h; cases h
-  | cons p rest ih =>
-      intro hnodup init id sv hmem
-      obtain ⟨hpNotMemRest, hrestNodup⟩ := List.nodup_cons.mp hnodup
-      simp only [List.foldl_cons]
-      rcases List.mem_cons.mp hmem with heq | hmem'
-      · obtain ⟨heq1, heq2⟩ := (Prod.mk.injEq ..).mp heq.symm
-        rw [decodeSymEnv_get?_frame_list a rest id (heq1 ▸ hpNotMemRest)
-          (Corellzk2smt.Language.Core.Semantics.Basic.setVar init p.1 (decodeSymValue a p.2))]
-        rw [heq1, heq2]
-        simp only [Corellzk2smt.Language.Core.Semantics.Basic.setVar,
-          Std.TreeMap.get?_eq_getElem?, Std.TreeMap.getElem?_insert_self]
-      · have hne : id ≠ p.1 := fun h =>
-          hpNotMemRest (h ▸ List.mem_map_of_mem hmem' (f := Prod.fst))
-        exact ih hrestNodup
-          (Corellzk2smt.Language.Core.Semantics.Basic.setVar init p.1 (decodeSymValue a p.2))
-          id sv hmem'
-
-/-- `decodeSymEnv` matches the `SymEnv` it was decoded from, under the same assignment --
-    every symbolic value gets EXACTLY its decoded concrete counterpart, so `EnvMatches` holds
-    with witness value `decodeSymValue a sv` (via `decodeSymValue_matches`). -/
-theorem EnvMatches_decodeSymEnv {c : ZKConfig} (a : Assignment c) (env : SymEnv c) :
-    EnvMatches a env (decodeSymEnv a env) := by
-  constructor
-  · intro id
-    rw [show env.contains id ↔ id ∈ env.keys from (Std.TreeMap.mem_keys (k := id)).symm,
-      show env.keys = env.toList.map Prod.fst from Std.TreeMap.map_fst_toList_eq_keys.symm]
-    simp only [decodeSymEnv]
-    rw [decodeSymEnv_domain_list a env.toList (emptyEnv c) id]
-    have hempty : (emptyEnv c).contains id = false := rfl
-    simp [hempty]
-  · intro id sv hget
-    refine ⟨decodeSymValue a sv, ?_, decodeSymValue_matches a sv⟩
-    have hnodup : (env.toList.map Prod.fst).Nodup := by
-      rw [Std.TreeMap.map_fst_toList_eq_keys]; exact Std.TreeMap.nodup_keys
-    exact decodeSymEnv_get?_list a env.toList hnodup (emptyEnv c) id sv
-      (Std.TreeMap.mem_toList_iff_getElem?_eq_some.mpr (Std.TreeMap.get?_eq_getElem? ▸ hget))
-
-/-- **Decode existence**: for any symbolic environment and any assignment, a matching
-    concrete environment always exists -- `decodeSymEnv` builds one explicitly. This is exactly
-    the fact `seqComposition`'s (and `mergeIfBranches`'s) *completeness* direction needs: a
-    satisfying assignment for the produced formula always has SOME concrete execution behind
-    it, not just a symbolic shadow. -/
-theorem decode_exists {c : ZKConfig} (env : SymEnv c) (a : Assignment c) :
-    ∃ e : Env c, EnvMatches a env e :=
-  ⟨decodeSymEnv a env, EnvMatches_decodeSymEnv a env⟩
-
 -- ---------------------------------------------------------------------------
 -- Variables mentioned by a symbolic environment
 -- ---------------------------------------------------------------------------
@@ -486,13 +355,18 @@ def simpleValOwnVars {c : ZKConfig} (sv : SimpleSymVal c) : VarSet :=
   | .const _   => emptyVarSet
   | .ffvar vbr => emptyVarSet.insert (Var.ffv vbr.var)
 
-/-- Variables mentioned anywhere in a cached binary expansion -- unlike `simpleValMatches`
-    (which legitimately stays bits-blind: it's about what a variable's *value* is, not this file's
-    concern), `simpleValVars`/`symEnvVars` need to see these, since an operation that reads an
-    existing variable's cached bits (e.g. building `xor` from bit constraints) is reading real,
-    already-allocated variables that must be accounted for by the freshness bookkeeping below. -/
-def bitsVars {c : ZKConfig} (bs : List (FFTerm c)) : VarSet :=
-  bs.foldl (fun acc t => acc ∪ ffVarsOfTerm t) emptyVarSet
+/-- The variable of a stored bit, if it is not a constant. -/
+def ffVarsOfBit (b : Bit) : VarSet :=
+  match b with
+  | .const _ => emptyVarSet
+  | .var v   => emptyVarSet.insert (Var.ffv v)
+
+/-- Variables mentioned anywhere in a cached binary expansion -- `simpleValVars`/`symEnvVars` need
+    to see these, since an operation that reads an existing variable's cached bits (e.g. building
+    `xor` from bit constraints) is reading real, already-allocated variables that must be accounted
+    for by the freshness bookkeeping below. -/
+def bitsVars (bs : Bits) : VarSet :=
+  bs.foldl (fun acc b => acc ∪ ffVarsOfBit b) emptyVarSet
 
 /-- The constraint variable(s) a simple symbolic value denotes: none for a constant; for a
     variable, itself (`simpleValOwnVars`) plus whatever's mentioned in its cached binary
@@ -532,17 +406,21 @@ private theorem list_foldl_preserves {α β : Type} (P : β → Prop) (f : β �
   | nil => simpa using hinit
   | cons a l ih => simpa using ih (f init a) (hstep init a hinit)
 
-/-- `bitsVars` only ever produces `Var.ffv` members, since `ffVarsOfTerm` (`FFConstraints/
-    Lemmas.lean`'s `ffVarsOfTerm_isFF`) does. -/
-theorem bitsVars_isFF {c : ZKConfig} (bs : List (FFTerm c)) :
+/-- `bitsVars` only ever produces `Var.ffv` members. -/
+theorem bitsVars_isFF (bs : Bits) :
     ∀ v ∈ bitsVars bs, ∃ n, compare (Var.ffv n) v = .eq := by
   simp only [bitsVars]
   apply list_foldl_preserves (fun vs => ∀ v ∈ vs, ∃ n, compare (Var.ffv n) v = .eq)
   · intro v hv; exact absurd hv Std.TreeSet.not_mem_emptyc
-  · intro acc t hacc v hv
+  · intro acc b hacc v hv
     rcases Std.TreeSet.mem_union_iff.mp hv with hv1 | hv2
     · exact hacc v hv1
-    · exact ffVarsOfTerm_isFF t v hv2
+    · cases b with
+      | const _ => exact absurd hv2 Std.TreeSet.not_mem_emptyc
+      | var n =>
+          rcases Std.TreeSet.mem_insert.mp hv2 with heq | hmem
+          · exact ⟨n, heq⟩
+          · exact absurd hmem Std.TreeSet.not_mem_emptyc
 
 /-- `simpleValVars` only ever produces `Var.ffv` members (stated via `compare`, since `Var`'s
     order has no registered `LawfulEqCmp` instance connecting `compare = .eq` to literal
@@ -808,7 +686,7 @@ theorem evalTerm_simpleSymValToTerm {c : ZKConfig} (gconf : GlobalConfig c)
       simp only [simpleSymValToTerm, evalTerm, h]
   | ffvar vbr =>
       simp only [simpleValMatches] at h
-      simp only [simpleSymValToTerm, evalTerm, h]
+      simp only [simpleSymValToTerm, evalTerm, h.1]
 
 /-- If `encodeCond` produces `g` from a `symEnv` matching a given `env`/`assignment`,
     evaluating `g` under `assignment` gives the same boolean as `evalCond` gives under
@@ -991,7 +869,7 @@ theorem simpleValMatches_agree_iff {c : ZKConfig} (a : Assignment c) (s1 s2 : Si
       | const _ => exact absurd hagree (by simp [simpleSymValAgree])
       | ffvar vbr2 =>
           simp only [simpleSymValAgree, Bool.and_eq_true, beq_iff_eq] at hagree
-          simp only [simpleValMatches, hagree.1]
+          simp only [simpleValMatches, hagree.1, hagree.2]
 
 /-- If an assignment already matches `svTb`'s value and satisfies `tbExtra` (whose own vars
     are all below `nextVarId`, i.e. `tbExtra` hasn't touched anything from `nextVarId` on --
@@ -1038,7 +916,7 @@ theorem mergeSimpleSymVal_extend_tb {c : ZKConfig}
         exact Or.inl (Std.TreeSet.mem_insert_self ..)
       exact Std.TreeSet.mem_union_of_left (Std.TreeSet.mem_union_of_right heqf)
     refine ⟨a', hffagree, hboolagree, hframe, ?_, ?_⟩
-    · simp [simpleValMatches, ha'def]
+    · simp [simpleValMatches_noBits, ha'def]
     · have htbAgree : evalFormula gconf a tbExtra ms = evalFormula gconf a' tbExtra ms := by
         apply evalFormula_congr
         · intro n hn
@@ -1106,7 +984,7 @@ theorem mergeSimpleSymVal_extend_eb {c : ZKConfig}
         exact Or.inl (Std.TreeSet.mem_insert_self ..)
       exact Std.TreeSet.mem_union_of_left (Std.TreeSet.mem_union_of_right heqf)
     refine ⟨a', hffagree, hboolagree, hframe, ?_, ?_⟩
-    · simp [simpleValMatches, ha'def]
+    · simp [simpleValMatches_noBits, ha'def]
     · have hebAgree : evalFormula gconf a ebExtra ms = evalFormula gconf a' ebExtra ms := by
         apply evalFormula_congr
         · intro n hn
@@ -1152,7 +1030,7 @@ theorem mergeSimpleSymVal_match_of_tb {c : ZKConfig} (gconf : GlobalConfig c) (m
   · simp only [mergeSimpleSymVal, hagree, if_true] at htbExtra' ⊢
     exact hmTb
   · simp only [mergeSimpleSymVal, hagree, Bool.false_eq_true, if_false] at htbExtra' ⊢
-    simp only [simpleValMatches]
+    simp only [simpleValMatches_noBits]
     have h2 := (evalFormula_and_elim gconf assignment' tbExtra
       (.eq (FFTerm.var nextVarId) (simpleSymValToTerm svTb)) ms htbExtra').2
     have ht := evalTerm_simpleSymValToTerm gconf assignment' svTb v ms hmTb
@@ -1171,7 +1049,7 @@ theorem mergeSimpleSymVal_match_of_eb {c : ZKConfig} (gconf : GlobalConfig c) (m
   · simp only [mergeSimpleSymVal, hagree, if_true] at hebExtra' ⊢
     exact (simpleValMatches_agree_iff assignment' svTb svEb hagree v).mpr hmEb
   · simp only [mergeSimpleSymVal, hagree, Bool.false_eq_true, if_false] at hebExtra' ⊢
-    simp only [simpleValMatches]
+    simp only [simpleValMatches_noBits]
     have h2 := (evalFormula_and_elim gconf assignment' ebExtra
       (.eq (FFTerm.var nextVarId) (simpleSymValToTerm svEb)) ms hebExtra').2
     have ht := evalTerm_simpleSymValToTerm gconf assignment' svEb v ms hmEb
@@ -1491,6 +1369,21 @@ theorem mergeSimpleSymVal_ebExtra_subset {c : ZKConfig}
     · exact Std.TreeSet.mem_union_of_left (Std.TreeSet.mem_union_of_left hff)
     · exact Std.TreeSet.mem_union_of_right (Std.TreeSet.mem_union_of_left hbool)
 
+/-- The binary representation stored with a variable is still correct under any assignment that
+    agrees on all the variables of the symbolic value, which include those of the bits. -/
+theorem optBitsMatch_congr {c : ZKConfig} (a a' : Assignment c) (vbr : FFVarWithBinRep) (v : FF c)
+    (hagree : ∀ n, Var.ffv n ∈ simpleValVars (c := c) (.ffvar vbr) → a'.ff n = a.ff n)
+    (h : optBitsMatch a vbr.bits v) : optBitsMatch a' vbr.bits v := by
+  obtain ⟨x, bits⟩ := vbr
+  cases bits with
+  | none => trivial
+  | some bits =>
+      refine bitsMatch_congr a a' bits v (fun n hn => hagree n ?_) h
+      simp only [simpleValVars, Option.map_some, Option.getD_some]
+      apply Std.TreeSet.mem_union_of_right
+      exact foldl_union_mem_subset ffVarsOfBit bits (Bit.var n) hn emptyVarSet (Var.ffv n)
+        (by simp [ffVarsOfBit])
+
 /-- A value fresh below `bound` still matches under any assignment that agrees with the
     original below `bound` -- extending an assignment further out never disturbs an
     already-fresh value's match. -/
@@ -1505,7 +1398,9 @@ theorem simpleValMatches_extend_preserves {c : ZKConfig} (a a' : Assignment c)
       have hlt : vbr.var < bound :=
         hfresh (Var.ffv vbr.var) (by simp [simpleValVars, simpleValOwnVars])
       simp only [simpleValMatches] at h ⊢
-      rw [hagree vbr.var hlt, h]
+      refine ⟨by rw [hagree vbr.var hlt, h.1], ?_⟩
+      exact optBitsMatch_congr a a' vbr v
+        (fun n hn => hagree n (hfresh (Var.ffv n) hn)) h.2
 
 /-- Lifts `simpleValMatches_extend_preserves` pointwise across a `List.Forall₂`. -/
 theorem forall2_simpleValMatches_extend_preserves {c : ZKConfig} (a a' : Assignment c)
@@ -2982,8 +2877,9 @@ theorem simpleValMatches_agreesOnFF_preserves {c : ZKConfig} (a a' : Assignment 
       have hmem : Var.ffv vbr.var ∈ vs :=
         hsub (Var.ffv vbr.var) (by simp [simpleValVars, simpleValOwnVars])
       simp only [simpleValMatches] at h ⊢
-      rw [← hagree vbr.var hmem]
-      exact h
+      refine ⟨by rw [← hagree vbr.var hmem]; exact h.1, ?_⟩
+      exact optBitsMatch_congr a a' vbr v
+        (fun n hn => (hagree n (hsub (Var.ffv n) hn)).symm) h.2
 
 /-- Set-based (`agreesOnFF`) mirror of `forall2_simpleValMatches_extend_preserves`. -/
 theorem forall2_simpleValMatches_agreesOnFF_preserves {c : ZKConfig} (a a' : Assignment c)
@@ -5041,8 +4937,7 @@ theorem seqComposition_sound {c : ZKConfig}
     assignment on their own declared inputs (`symEnvVars _.inSymEnv`) and to make their own
     formula true; no "outside my footprint" frame precondition is needed, since a spec's own
     formula, by `evalFormula_congr`, never cares what `assignment'` does outside its own
-    footprint anyway. In particular this needs no "decode-existence" step (`decode_exists`) --
-    every concrete `Env` involved (`env`, then `env1`) is produced constructively by chaining
+    footprint anyway. Every concrete `Env` involved (`env`, then `env1`) is produced constructively by chaining
     `h1_complete` into `h2_complete`, never conjured from bare symbolic/assignment data alone. -/
 theorem seqComposition_complete {c : ZKConfig}
     (gconf : GlobalConfig c) (specs : List (FuncSpec c))
@@ -5112,36 +5007,6 @@ theorem resolveSimpleExpr_defined_of_evalSimpleExprToFFValue {c : ZKConfig}
               have hgetVar : Corellzk2smt.SymExec.Basic.getVar symEnv id =
                   Except.ok (SymValue.simple s') := (getVar_eq_ok_iff symEnv id (.simple s')).mpr hsv
               simp only [resolveSimpleExpr, hgetVar]
-
-/-- If `evalCond` succeeds on every concrete environment, `encodeCond` succeeds on every
-    matching symbolic environment (via `EnvMatches_decodeSymEnv`, which manufactures a
-    matching concrete `Env` for any `SymEnv`/`Assignment` pair) -- so a program-level
-    guarantee that a condition is always well-defined transfers straight from the concrete
-    to the symbolic side. -/
-theorem encodeCond_defined {c : ZKConfig} (symEnv : SymEnv c) (cond : Cond c)
-    (hdef : ∀ (env : Env c), ∃ b, evalCond env cond = Except.ok b) :
-    ∃ g, encodeCond symEnv cond = Except.ok g := by
-  cases cond with
-  | eq s1 s2 =>
-      set env := decodeSymEnv (default : Assignment c) symEnv with henv
-      have hmatch := EnvMatches_decodeSymEnv (default : Assignment c) symEnv
-      obtain ⟨b, hb⟩ := hdef env
-      simp only [evalCond] at hb
-      cases hc1 : evalSimpleExprToFFValue env s1 with
-      | error e => rw [hc1] at hb; simp at hb
-      | ok val1 =>
-        rw [hc1] at hb
-        cases hc2 : evalSimpleExprToFFValue env s2 with
-        | error e => rw [hc2] at hb; simp at hb
-        | ok val2 =>
-          obtain ⟨sv1, hsv1⟩ :=
-            resolveSimpleExpr_defined_of_evalSimpleExprToFFValue symEnv s1 env
-              (default : Assignment c) hmatch val1 hc1
-          obtain ⟨sv2, hsv2⟩ :=
-            resolveSimpleExpr_defined_of_evalSimpleExprToFFValue symEnv s2 env
-              (default : Assignment c) hmatch val2 hc2
-          refine ⟨FFFormula.eq (simpleSymValToTerm sv1) (simpleSymValToTerm sv2), ?_⟩
-          simp only [encodeCond, hsv1, hsv2]
 
 -- ---------------------------------------------------------------------------
 -- `H_domain` is not vacuous the way `H_shape` was: `seFuncCall`'s `setVars` call can grow
@@ -5564,12 +5429,11 @@ def TranslatesCorrectly_completeness {c : ZKConfig} (gconf : GlobalConfig c)
     freshness/soundness/completeness payload, but conditioned on `symbolic` actually succeeding
     for the given `symEnv`, rather than asserting it always does. See this file's header. -/
 def TranslatesCorrectly {c : ZKConfig} (gconf : GlobalConfig c) (sconf : SymExecConfig c)
-    (specs : List (FuncSpec c)) (ctx : FFFormula c)
+    (specs : List (FuncSpec c))
     (concrete : Env c → Except String (Env c))
     (symbolic : SymEnv c → Except String (CmdsSpec c)) : Prop :=
   ∀ (symEnv : SymEnv c),
     varSetBelow (symEnvVars symEnv) sconf.nextVarId →
-    ValidBinRep gconf ctx symEnv →
     ∀ spec, symbolic symEnv = Except.ok spec →
       spec.inSymEnv = symEnv ∧
       sconf.nextVarId ≤ spec.nextVarId ∧
@@ -5577,26 +5441,24 @@ def TranslatesCorrectly {c : ZKConfig} (gconf : GlobalConfig c) (sconf : SymExec
       varSetBelow (specVars spec) spec.nextVarId ∧
       varSetBelow (symEnvVars spec.outSymEnv) spec.nextVarId ∧
       (∀ v ∈ symEnvVars spec.outSymEnv, v ∈ symEnvVars symEnv ∨ sconf.nextVarId ≤ varIndex v) ∧
-      ValidBinRep gconf (spec.f.and ctx) spec.outSymEnv ∧
       TranslatesCorrectly_soundness gconf specs symEnv spec concrete ∧
       TranslatesCorrectly_completeness gconf specs symEnv spec concrete
 
 /-- `TranslatesCorrectly`, but additionally conditioned on an extra `guard symEnv` hypothesis
-    (alongside the existing `varSetBelow`/success/`ValidBinRep` ones) before the payload has to
+    (alongside the existing `varSetBelow`/success ones) before the payload has to
     hold. Used by `seCmd_correct`/`seCmds_correct`/`seIfStmt_correct` (`Correctness/
     Correctness.lean`) to state their domain-preservation precondition (`∀ id, id ∈
     definedVarsCmds vars cmds → symEnv.contains id`, from `Language/Core/Analysis/DefinedVars.lean`)
     -- the replacement for the old, permanently-assumed (and, as stated, false) `H_domain`
-    hypothesis. `TranslatesCorrectly gconf sconf specs ctx concrete symbolic` itself is the
+    hypothesis. `TranslatesCorrectly gconf sconf specs concrete symbolic` itself is the
     special case `guard := fun _ => True` (see `TranslatesCorrectlyGiven_of_TranslatesCorrectly`
     below). -/
 def TranslatesCorrectlyGiven {c : ZKConfig} (gconf : GlobalConfig c) (sconf : SymExecConfig c)
-    (specs : List (FuncSpec c)) (ctx : FFFormula c) (guard : SymEnv c → Prop)
+    (specs : List (FuncSpec c)) (guard : SymEnv c → Prop)
     (concrete : Env c → Except String (Env c))
     (symbolic : SymEnv c → Except String (CmdsSpec c)) : Prop :=
   ∀ (symEnv : SymEnv c),
     varSetBelow (symEnvVars symEnv) sconf.nextVarId →
-    ValidBinRep gconf ctx symEnv →
     guard symEnv →
     ∀ spec, symbolic symEnv = Except.ok spec →
       spec.inSymEnv = symEnv ∧
@@ -5605,7 +5467,6 @@ def TranslatesCorrectlyGiven {c : ZKConfig} (gconf : GlobalConfig c) (sconf : Sy
       varSetBelow (specVars spec) spec.nextVarId ∧
       varSetBelow (symEnvVars spec.outSymEnv) spec.nextVarId ∧
       (∀ v ∈ symEnvVars spec.outSymEnv, v ∈ symEnvVars symEnv ∨ sconf.nextVarId ≤ varIndex v) ∧
-      ValidBinRep gconf (spec.f.and ctx) spec.outSymEnv ∧
       TranslatesCorrectly_soundness gconf specs symEnv spec concrete ∧
       TranslatesCorrectly_completeness gconf specs symEnv spec concrete
 
@@ -5614,14 +5475,14 @@ def TranslatesCorrectlyGiven {c : ZKConfig} (gconf : GlobalConfig c) (sconf : Sy
     `.func_call`/simple-command cases, which delegate entirely to `H_funcCall`/`H_simple` (still
     plain `TranslatesCorrectly` facts, unaffected by the domain-precondition threading). -/
 theorem TranslatesCorrectlyGiven_of_TranslatesCorrectly {c : ZKConfig} (gconf : GlobalConfig c)
-    (sconf : SymExecConfig c) (specs : List (FuncSpec c)) (ctx : FFFormula c)
+    (sconf : SymExecConfig c) (specs : List (FuncSpec c))
     (guard : SymEnv c → Prop)
     (concrete : Env c → Except String (Env c))
     (symbolic : SymEnv c → Except String (CmdsSpec c))
-    (h : TranslatesCorrectly gconf sconf specs ctx concrete symbolic) :
-    TranslatesCorrectlyGiven gconf sconf specs ctx guard concrete symbolic := by
-  intro symEnv hbelow hvalid _hguard spec hspec_eq
-  exact h symEnv hbelow hvalid spec hspec_eq
+    (h : TranslatesCorrectly gconf sconf specs concrete symbolic) :
+    TranslatesCorrectlyGiven gconf sconf specs guard concrete symbolic := by
+  intro symEnv hbelow _hguard spec hspec_eq
+  exact h symEnv hbelow spec hspec_eq
 
 -- ---------------------------------------------------------------------------
 -- TranslatesExprCorrectly -- the `TranslatesCorrectly` analogue for expression evaluation
@@ -5683,12 +5544,11 @@ def TranslatesExprCorrectly_completeness {c : ZKConfig} (gconf : GlobalConfig c)
     regardless of this contract). The first disjunct is what a first `seExprXXX_correct` proof
     (`seExprId_correct`) needs and the original single-conjunct version didn't allow. -/
 def TranslatesExprCorrectly {c : ZKConfig} (gconf : GlobalConfig c) (sconf : SymExecConfig c)
-    (specs : List (FuncSpec c)) (ctx : FFFormula c)
+    (specs : List (FuncSpec c))
     (concrete : Env c → Except String (FF c))
     (symbolic : SymEnv c → Except String (ExprSpec c)) : Prop :=
   ∀ (symEnv : SymEnv c),
     varSetBelow (symEnvVars symEnv) sconf.nextVarId →
-    ValidBinRep gconf ctx symEnv →
     ∀ espec, symbolic symEnv = Except.ok espec →
       sconf.nextVarId ≤ espec.nextVarId ∧
       (∀ v ∈ simpleValVars espec.result, v ∈ symEnvVars symEnv ∨ v ∈ exprSpecVars espec) ∧
@@ -5696,7 +5556,6 @@ def TranslatesExprCorrectly {c : ZKConfig} (gconf : GlobalConfig c) (sconf : Sym
       varSetBelow (exprSpecVars espec) espec.nextVarId ∧
       varSetBelow (symEnvVars espec.outSymEnv) espec.nextVarId ∧
       (∀ v ∈ symEnvVars espec.outSymEnv, v ∈ symEnvVars symEnv ∨ sconf.nextVarId ≤ varIndex v) ∧
-      ValidBinRep gconf (espec.f.and ctx) espec.outSymEnv ∧
       TranslatesExprCorrectly_soundness gconf specs symEnv espec concrete ∧
       TranslatesExprCorrectly_completeness gconf specs symEnv espec concrete
 
@@ -5706,16 +5565,16 @@ def TranslatesExprCorrectly {c : ZKConfig} (gconf : GlobalConfig c) (sconf : Sym
     Lets `seExprGtSigned_correct` (and similarly-shaped commuted/rewritten operators) be derived
     directly from an already-proved sibling theorem instead of re-running its whole proof. -/
 theorem TranslatesExprCorrectly_of_concrete_iff {c : ZKConfig} (gconf : GlobalConfig c)
-    (sconf : SymExecConfig c) (specs : List (FuncSpec c)) (ctx : FFFormula c)
+    (sconf : SymExecConfig c) (specs : List (FuncSpec c))
     (concreteA concreteB : Env c → Except String (FF c))
     (symbolic : SymEnv c → Except String (ExprSpec c))
     (hiff : ∀ (env : Env c) (val : FF c),
       concreteA env = Except.ok val ↔ concreteB env = Except.ok val)
-    (h : TranslatesExprCorrectly gconf sconf specs ctx concreteB symbolic) :
-    TranslatesExprCorrectly gconf sconf specs ctx concreteA symbolic := by
-  intro symEnv hbelow hvalid espec hspec_eq
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, hsound, hcomplete⟩ := h symEnv hbelow hvalid espec hspec_eq
-  refine ⟨h1, h2, h3, h4, h5, h6, h7, ?_, ?_⟩
+    (h : TranslatesExprCorrectly gconf sconf specs concreteB symbolic) :
+    TranslatesExprCorrectly gconf sconf specs concreteA symbolic := by
+  intro symEnv hbelow espec hspec_eq
+  obtain ⟨h1, h2, h3, h4, h5, h6, hsound, hcomplete⟩ := h symEnv hbelow espec hspec_eq
+  refine ⟨h1, h2, h3, h4, h5, h6, ?_, ?_⟩
   · intro env assignment hmatch val hconcreteA
     exact hsound env assignment hmatch val ((hiff env val).mp hconcreteA)
   · intro env assignment hmatch assignment' hagrees hform
@@ -6265,7 +6124,7 @@ end
     `seCmd (Com.loop 0 _)` produce. Both proofs below (`nil`/`loop 0`) share this exact
     shape -- identity concrete computation, no formula content. -/
 theorem noop_spec_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
-    (ctx : FFFormula c) (sconf : SymExecConfig c) (symEnv : SymEnv c)
+    (sconf : SymExecConfig c) (symEnv : SymEnv c)
     (hbelow : varSetBelow (symEnvVars symEnv) sconf.nextVarId)
     (concrete : Env c → Except String (Env c)) (hconcrete : ∀ env, concrete env = Except.ok env)
     (symbolic : SymEnv c → Except String (CmdsSpec c))
@@ -6279,7 +6138,6 @@ theorem noop_spec_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
       varSetBelow (specVars spec) spec.nextVarId ∧
       varSetBelow (symEnvVars spec.outSymEnv) spec.nextVarId ∧
       (∀ v ∈ symEnvVars spec.outSymEnv, v ∈ symEnvVars symEnv ∨ sconf.nextVarId ≤ varIndex v) ∧
-      ValidBinRep gconf (spec.f.and ctx) spec.outSymEnv ∧
       (∀ (env : Env c) (assignment : Assignment c),
         EnvMatches assignment symEnv env →
         ∀ env', concrete env = Except.ok env' →
@@ -6295,7 +6153,7 @@ theorem noop_spec_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
         ∀ assignment', agreesOnFF (symEnvVars symEnv) assignment assignment' →
           evalFormula gconf assignment' spec.f (macrosOf specs) = Except.ok true →
           ∃ env', concrete env = Except.ok env' ∧ EnvMatches assignment' spec.outSymEnv env') := by
-  refine ⟨_, hsymbolic, rfl, le_refl _, ?_, ?_, ?_, ?_, ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+  refine ⟨_, hsymbolic, rfl, le_refl _, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro v hv
     rcases Std.TreeSet.mem_union_iff.mp hv with h | h <;>
       exact absurd h Std.TreeSet.not_mem_emptyc
@@ -6322,7 +6180,7 @@ theorem noop_spec_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
     conjunct (needed to restate `spec2`'s freshness, phrased relative to its own input
     `spec1.outSymEnv`, in terms of the original `symEnv`). -/
 theorem seqComposition_correct {c : ZKConfig} (gconf : GlobalConfig c) (sconf : SymExecConfig c)
-    (specs : List (FuncSpec c)) (ctx : FFFormula c)
+    (specs : List (FuncSpec c))
     (annotation : Option (FormulaAnnotation c)) (symEnv : SymEnv c)
     (hbelow : varSetBelow (symEnvVars symEnv) sconf.nextVarId)
     (concrete1 concrete2 concrete : Env c → Except String (Env c))
@@ -6373,7 +6231,6 @@ theorem seqComposition_correct {c : ZKConfig} (gconf : GlobalConfig c) (sconf : 
     varSetBelow (symEnvVars specComposed.outSymEnv) specComposed.nextVarId ∧
     (∀ v ∈ symEnvVars specComposed.outSymEnv, v ∈ symEnvVars symEnv ∨
       sconf.nextVarId ≤ varIndex v) ∧
-    ValidBinRep gconf (specComposed.f.and ctx) specComposed.outSymEnv ∧
     (∀ (env : Env c) (assignment : Assignment c),
       EnvMatches assignment symEnv env →
       ∀ env', concrete env = Except.ok env' →
@@ -6398,7 +6255,7 @@ theorem seqComposition_correct {c : ZKConfig} (gconf : GlobalConfig c) (sconf : 
   have hCompF : specComposed.f = FFFormula.and
       (annotateFormula spec1.f annotation) spec2.f := by
     have h := heq; simp only [seqComposition, Except.ok.injEq] at h; rw [← h]
-  refine ⟨hCompIn.trans h1_in, ?_, ?_, ?_, ?_, ?_, ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+  refine ⟨hCompIn.trans h1_in, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [hCompNext]; exact h1_mono.trans h2_mono
   · intro v hv
     rcases (specVars_seqComposition gconf sconf annotation spec1 spec2 specComposed heq v).mp hv
@@ -6456,15 +6313,15 @@ mutual
 
 theorem seIfStmt_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c) (p : Prog c)
     (specs : List (FuncSpec c))
-    (H_simple : ∀ (sconf : SymExecConfig c) (ctx : FFFormula c) (i : ComWithMD c),
-      TranslatesCorrectly gconf sconf specs ctx (fun env => evalSimpleCmd gconf env i)
+    (H_simple : ∀ (sconf : SymExecConfig c) (i : ComWithMD c),
+      TranslatesCorrectly gconf sconf specs (fun env => evalSimpleCmd gconf env i)
         (fun symEnv => seSimpleCmd gconf sconf symEnv specs i))
-    (H_funcCall : ∀ (sconf : SymExecConfig c) (ctx : FFFormula c) (fname : FName)
+    (H_funcCall : ∀ (sconf : SymExecConfig c) (fname : FName)
         (args : List (SimpleExpr c))
         (outs : List VarID) (md : FuncMD) (func : Func c) (p' : Prog c),
       fetchFunc p fname = Except.ok (FuncWithMD.mk md func, p') →
       (match func with | Func.mk _ _ rets _ => outs.length = rets.length) →
-      TranslatesCorrectly gconf sconf specs ctx
+      TranslatesCorrectly gconf sconf specs
         (fun env => evalFuncCallCmd gconf globals p fname args outs env)
         (fun symEnv => seFuncCall gconf sconf symEnv specs fname args outs))
     (H_simple_domain : ∀ (sconf : SymExecConfig c) (symEnv : SymEnv c) (vars : VarIDSet)
@@ -6477,13 +6334,13 @@ theorem seIfStmt_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Glob
       ∀ md func p'', fetchFunc p fname'' = Except.ok (FuncWithMD.mk md func, p'') →
         match func with | Func.mk _ _ rets _ => fspec.rets.length = rets.length)
     (vars : VarIDSet)
-    (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (cond : Cond c)
+    (sconf : SymExecConfig c) (md : CmdMD) (cond : Cond c)
     (tb eb : List (ComWithMD c)) :
-    TranslatesCorrectlyGiven gconf sconf specs ctx
+    TranslatesCorrectlyGiven gconf sconf specs
       (fun symEnv => ∀ id, id ∈ definedVarsCmds (definedVarsCmds vars tb) eb → symEnv.contains id)
       (fun env => evalIfStmt gconf globals p env md cond tb eb)
       (fun symEnv => seIfStmt gconf sconf symEnv specs md cond tb eb) := by
-  intro symEnv hbelow hvalid hdef spec hspec_eq
+  intro symEnv hbelow hdef spec hspec_eq
   have htb_pre : ∀ id, id ∈ definedVarsCmds vars tb → symEnv.contains id :=
     fun id hid => hdef id (definedVarsCmds_mono eb (definedVarsCmds vars tb) id hid)
   have heb_pre : ∀ id, id ∈ definedVarsCmds vars eb → symEnv.contains id :=
@@ -6499,12 +6356,12 @@ theorem seIfStmt_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Glob
                 seCmds gconf sconf symEnv specs tb := by simp only [seIfStmt, htry, if_true]
             rw [← h]; exact hspec_eq
           obtain ⟨htbSpec_in, htbSpec_mono, htbSpec_fresh, htbSpec_below,
-            htbSpec_outbelow, htbSpec_outfresh, _htbSpec_validBinRep, htbSpec_sound,
+            htbSpec_outbelow, htbSpec_outfresh, htbSpec_sound,
             htbSpec_complete⟩ :=
             seCmds_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
-              hspecs_rets_cover vars sconf ctx tb symEnv hbelow hvalid htb_pre spec hspec_eq'
+              hspecs_rets_cover vars sconf tb symEnv hbelow htb_pre spec hspec_eq'
           refine ⟨htbSpec_in, htbSpec_mono, htbSpec_fresh, htbSpec_below,
-            htbSpec_outbelow, htbSpec_outfresh, _htbSpec_validBinRep, ?_, ?_⟩
+            htbSpec_outbelow, htbSpec_outfresh, ?_, ?_⟩
           · intro env assignment hmatch env' hc
             have hcond : evalCond env cond = Except.ok true :=
               tryEvalCondToConcreteValue_correct gconf sconf symEnv md cond env assignment true
@@ -6527,12 +6384,12 @@ theorem seIfStmt_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Glob
               simp only [seIfStmt, htry, Bool.false_eq_true, if_false]
             rw [← h]; exact hspec_eq
           obtain ⟨hebSpec_in, hebSpec_mono, hebSpec_fresh, hebSpec_below,
-            hebSpec_outbelow, hebSpec_outfresh, _hebSpec_validBinRep, hebSpec_sound,
+            hebSpec_outbelow, hebSpec_outfresh, hebSpec_sound,
             hebSpec_complete⟩ :=
             seCmds_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
-              hspecs_rets_cover vars sconf ctx eb symEnv hbelow hvalid heb_pre spec hspec_eq'
+              hspecs_rets_cover vars sconf eb symEnv hbelow heb_pre spec hspec_eq'
           refine ⟨hebSpec_in, hebSpec_mono, hebSpec_fresh, hebSpec_below,
-            hebSpec_outbelow, hebSpec_outfresh, _hebSpec_validBinRep, ?_, ?_⟩
+            hebSpec_outbelow, hebSpec_outfresh, ?_, ?_⟩
           · intro env assignment hmatch env' hc
             have hcond : evalCond env cond = Except.ok false :=
               tryEvalCondToConcreteValue_correct gconf sconf symEnv md cond env assignment false
@@ -6556,15 +6413,15 @@ theorem seIfStmt_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Glob
       | error e2 => simp [seIfStmt, htry, htbSpec_eq, hebSpec_eq] at hspec_eq
       | ok ebSpec =>
       obtain ⟨htbSpec_in, htbSpec_mono, htbSpec_fresh, htbSpec_below,
-        htbSpec_outbelow, htbSpec_outfresh, _htbSpec_validBinRep, htbSpec_sound,
+        htbSpec_outbelow, htbSpec_outfresh, htbSpec_sound,
         htbSpec_complete⟩ :=
         seCmds_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
-          hspecs_rets_cover vars sconf ctx tb symEnv hbelow hvalid htb_pre tbSpec htbSpec_eq
+          hspecs_rets_cover vars sconf tb symEnv hbelow htb_pre tbSpec htbSpec_eq
       obtain ⟨hebSpec_in, hebSpec_mono, hebSpec_fresh, hebSpec_below,
-        hebSpec_outbelow, hebSpec_outfresh, _hebSpec_validBinRep, hebSpec_sound,
+        hebSpec_outbelow, hebSpec_outfresh, hebSpec_sound,
         hebSpec_complete⟩ :=
         seCmds_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
-          hspecs_rets_cover vars sconf ctx eb symEnv hbelow hvalid heb_pre ebSpec hebSpec_eq
+          hspecs_rets_cover vars sconf eb symEnv hbelow heb_pre ebSpec hebSpec_eq
       have htbSpec_sound' : ∀ env assignment, EnvMatches assignment symEnv env →
           ∀ env', evalCmds gconf globals p env tb = Except.ok env' →
             ∃ assignment', agreesOnFF (symEnvVars symEnv) assignment assignment' ∧
@@ -6622,11 +6479,15 @@ theorem seIfStmt_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Glob
       have htbEnvFresh : varSetBelow (symEnvVars tbSpec.outSymEnv)
           (max tbSpec.nextVarId ebSpec.nextVarId) :=
         varSetBelow_mono (le_max_left _ _) htbSpec_outbelow
-      obtain ⟨_, mergedEnv, nv, tbE, ebE, hmergeEq, _, _, _, _, _⟩ :=
-        mergeSymEnv_extend_tb gconf (macrosOf specs) (max tbSpec.nextVarId ebSpec.nextVarId)
-          tbSpec.outSymEnv ebSpec.outSymEnv htbEnvFresh hdom hshape (default : Assignment c)
-          (decodeSymEnv default tbSpec.outSymEnv)
-          (fun id sv hsv => (EnvMatches_decodeSymEnv default tbSpec.outSymEnv).2 id sv hsv)
+      obtain ⟨mergedEnv, nv, tbE, ebE, hmergeEq⟩ : ∃ mergedEnv nv tbE ebE,
+          mergeSymEnv (max tbSpec.nextVarId ebSpec.nextVarId) tbSpec.outSymEnv ebSpec.outSymEnv
+            = Except.ok (mergedEnv, nv, tbE, ebE) := by
+        cases hmergeR : mergeSymEnv (max tbSpec.nextVarId ebSpec.nextVarId) tbSpec.outSymEnv
+            ebSpec.outSymEnv with
+        | ok mres => exact ⟨mres.1, mres.2.1, mres.2.2.1, mres.2.2.2, rfl⟩
+        | error e =>
+            simp [seIfStmt, htry, htbSpec_eq, hebSpec_eq, mergeIfBranches, hg, hmergeR]
+              at hspec_eq
       obtain ⟨mergedSpec, hmergedSpec_eq⟩ :
           ∃ s, mergeIfBranches gconf sconf symEnv specs md tbSpec ebSpec cond = Except.ok s := by
         simp only [mergeIfBranches, hg, hmergeEq]
@@ -6685,7 +6546,7 @@ theorem seIfStmt_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Glob
         by simp only [seIfStmt, htry, htbSpec_eq, hebSpec_eq]; exact hmergedSpec_eq
       have hspec_merged : spec = mergedSpec := by injection (hspec_eq.symm.trans hseIfStmt_eq)
       subst hspec_merged
-      refine ⟨hCompIn, ?_, ?_, ?_, ?_, ?_, ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+      refine ⟨hCompIn, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
       · rw [hCompNext]
         exact le_trans htbSpec_mono (le_trans (le_max_left _ _) hnvMono)
       · intro v hv
@@ -6761,15 +6622,15 @@ decreasing_by
 
 theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c) (p : Prog c)
     (specs : List (FuncSpec c))
-    (H_simple : ∀ (sconf : SymExecConfig c) (ctx : FFFormula c) (i : ComWithMD c),
-      TranslatesCorrectly gconf sconf specs ctx (fun env => evalSimpleCmd gconf env i)
+    (H_simple : ∀ (sconf : SymExecConfig c) (i : ComWithMD c),
+      TranslatesCorrectly gconf sconf specs (fun env => evalSimpleCmd gconf env i)
         (fun symEnv => seSimpleCmd gconf sconf symEnv specs i))
-    (H_funcCall : ∀ (sconf : SymExecConfig c) (ctx : FFFormula c) (fname : FName)
+    (H_funcCall : ∀ (sconf : SymExecConfig c) (fname : FName)
         (args : List (SimpleExpr c))
         (outs : List VarID) (md : FuncMD) (func : Func c) (p' : Prog c),
       fetchFunc p fname = Except.ok (FuncWithMD.mk md func, p') →
       (match func with | Func.mk _ _ rets _ => outs.length = rets.length) →
-      TranslatesCorrectly gconf sconf specs ctx
+      TranslatesCorrectly gconf sconf specs
         (fun env => evalFuncCallCmd gconf globals p fname args outs env)
         (fun symEnv => seFuncCall gconf sconf symEnv specs fname args outs))
     (H_simple_domain : ∀ (sconf : SymExecConfig c) (symEnv : SymEnv c) (vars : VarIDSet)
@@ -6782,8 +6643,8 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals
       ∀ md func p'', fetchFunc p fname'' = Except.ok (FuncWithMD.mk md func, p'') →
         match func with | Func.mk _ _ rets _ => fspec.rets.length = rets.length)
     (vars : VarIDSet)
-    (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (cmd : Com c) :
-    TranslatesCorrectlyGiven gconf sconf specs ctx
+    (sconf : SymExecConfig c) (md : CmdMD) (cmd : Com c) :
+    TranslatesCorrectlyGiven gconf sconf specs
       (fun symEnv => ∀ id, id ∈ definedVarsCom vars cmd → symEnv.contains id)
       (fun env => evalCmd gconf globals p env (ComWithMD.mk md cmd))
       (fun symEnv => seCmd gconf sconf symEnv specs (ComWithMD.mk md cmd)) := by
@@ -6798,9 +6659,9 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals
           funext symEnv; simp only [seCmd]
         rw [heq_c, heq_s]
         exact seIfStmt_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
-          hspecs_rets_cover vars sconf ctx md cond tb eb
+          hspecs_rets_cover vars sconf md cond tb eb
     | .loop_exp repSExp body =>
-        intro symEnv hbelow hvalid hdef spec hspec_eq
+        intro symEnv hbelow hdef spec hspec_eq
         simp only [seCmd] at hspec_eq
         cases htry : tryEvalSimpleExprToFFValue symEnv repSExp with
         | error e => rw [htry] at hspec_eq; simp at hspec_eq
@@ -6809,12 +6670,12 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals
             simp only [] at hspec_eq
             have hdef' : ∀ id, id ∈ definedVarsCom vars (Com.loop repVal.val body) →
                 symEnv.contains id := hdef
-            obtain ⟨hin, hmono, hfresh, hbel, houtbel, houtfresh, _hvalidBinRep, hsound,
+            obtain ⟨hin, hmono, hfresh, hbel, houtbel, houtfresh, hsound,
               hcomplete⟩ :=
               seCmd_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
-                hspecs_rets_cover vars sconf ctx md (Com.loop repVal.val body) symEnv hbelow hvalid
+                hspecs_rets_cover vars sconf md (Com.loop repVal.val body) symEnv hbelow
                 hdef' spec hspec_eq
-            refine ⟨hin, hmono, hfresh, hbel, houtbel, houtfresh, _hvalidBinRep, ?_, ?_⟩
+            refine ⟨hin, hmono, hfresh, hbel, houtbel, houtfresh, ?_, ?_⟩
             · intro env assignment hmatch env' hconcrete
               have heval_eq : evalSimpleExprToFFValue env repSExp = Except.ok repVal :=
                 tryEvalSimpleExprToFFValue_correct symEnv repSExp env assignment repVal hmatch htry
@@ -6830,16 +6691,16 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals
               simp only [evalCmd, heval_eq]
               exact hconcrete'
     | .loop (rep+1) body =>
-        intro symEnv hbelow hvalid hdef spec hspec_eq
+        intro symEnv hbelow hdef spec hspec_eq
         have hbody_pre : ∀ id, id ∈ definedVarsCmds vars body → symEnv.contains id := hdef
         cases hfirstSpec_eq : seCmds gconf sconf symEnv specs body with
         | error e => simp [seCmd, hfirstSpec_eq] at hspec_eq
         | ok firstSpec =>
         obtain ⟨hfirstSpec_in, hfirstSpec_mono, hfirstSpec_fresh,
-          hfirstSpec_below, hfirstSpec_outbelow, hfirstSpec_outfresh, _hfirstSpec_validBinRep,
+          hfirstSpec_below, hfirstSpec_outbelow, hfirstSpec_outfresh,
           hfirstSpec_sound, hfirstSpec_complete⟩ :=
           seCmds_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
-            hspecs_rets_cover vars sconf ctx body symEnv hbelow hvalid
+            hspecs_rets_cover vars sconf body symEnv hbelow
             hbody_pre firstSpec hfirstSpec_eq
         have hfirstDom := seCmds_domain_of_defined gconf sconf symEnv
           specs H_simple_domain vars body hbody_pre firstSpec hfirstSpec_eq
@@ -6854,12 +6715,12 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals
         | error e => simp [seCmd, hfirstSpec_eq, hrestSpec_eq] at hspec_eq
         | ok restSpec =>
         obtain ⟨hrestSpec_in, hrestSpec_mono, hrestSpec_fresh,
-          hrestSpec_below, hrestSpec_outbelow, hrestSpec_outfresh, _hrestSpec_validBinRep,
+          hrestSpec_below, hrestSpec_outbelow, hrestSpec_outfresh,
           hrestSpec_sound, hrestSpec_complete⟩ :=
           seCmd_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
-            hspecs_rets_cover vars { sconf with nextVarId := firstSpec.nextVarId } ctx md
+            hspecs_rets_cover vars { sconf with nextVarId := firstSpec.nextVarId } md
             (Com.loop rep body) firstSpec.outSymEnv hfirstSpec_outbelow
-            (ValidBinRep_trivial gconf ctx firstSpec.outSymEnv) hrest_pre restSpec hrestSpec_eq
+            hrest_pre restSpec hrestSpec_eq
         rw [← hrestSpec_in] at hrestSpec_sound hrestSpec_complete hrestSpec_fresh hrestSpec_outfresh
         have hfirstSpec_sound' : ∀ env assignment, EnvMatches assignment firstSpec.inSymEnv env →
             ∀ env', evalCmds gconf globals p env body = Except.ok env' →
@@ -6897,7 +6758,7 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals
                 restSpec := by
             simp only [seCmd, hfirstSpec_eq, hrestSpec_eq]
           rw [← h]; exact hspec_eq
-        exact seqComposition_correct gconf sconf specs ctx none
+        exact seqComposition_correct gconf sconf specs none
           symEnv hbelow
           (fun env => evalCmds gconf globals p env body)
           (fun env => evalCmd gconf globals p env (ComWithMD.mk md (Com.loop rep body)))
@@ -6907,17 +6768,17 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals
           hrestSpec_mono hrestSpec_fresh hrestSpec_below hrestSpec_outbelow hrestSpec_outfresh
           hrestSpec_sound' hrestSpec_complete spec hspecComposed_eq
     | .loop 0 _body =>
-        intro symEnv hbelow _hvalid _hdef spec hspec_eq
-        obtain ⟨spec2, hspec2_eq, hin, hmono, hfresh, hbel, houtbel, houtfresh, hvalidBinRep, hsound,
+        intro symEnv hbelow _hdef spec hspec_eq
+        obtain ⟨spec2, hspec2_eq, hin, hmono, hfresh, hbel, houtbel, houtfresh, hsound,
           hcomplete⟩ :=
-          noop_spec_correct gconf specs ctx sconf symEnv hbelow
+          noop_spec_correct gconf specs sconf symEnv hbelow
             (fun env => evalCmd gconf globals p env (ComWithMD.mk md (Com.loop 0 _body)))
             (by intro env; simp only [evalCmd]; rfl)
             (fun symEnv' => seCmd gconf sconf symEnv' specs (ComWithMD.mk md (Com.loop 0 _body)))
             (by simp only [seCmd])
         have hspec2 : spec = spec2 := by injection (hspec_eq.symm.trans hspec2_eq)
         subst hspec2
-        exact ⟨hin, hmono, hfresh, hbel, houtbel, houtfresh, hvalidBinRep, hsound, hcomplete⟩
+        exact ⟨hin, hmono, hfresh, hbel, houtbel, houtfresh, hsound, hcomplete⟩
     | .func_call outs fname args =>
         have heq_c : (fun env => evalCmd gconf globals p env
               (ComWithMD.mk md (Com.func_call outs fname args)))
@@ -6929,7 +6790,7 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals
           funext symEnv; simp only [seCmd]
         rw [heq_c, heq_s]
         apply TranslatesCorrectlyGiven_of_TranslatesCorrectly
-        intro symEnv hbelow hvalid spec hspec_eq
+        intro symEnv hbelow spec hspec_eq
         obtain ⟨fspec, hfetchSpec_eq, hkind⟩ :=
           seFuncCall_ok gconf sconf symEnv specs fname args outs spec hspec_eq
         have hmem_specs : fname ∈ specs.map (·.name) := by
@@ -6975,8 +6836,8 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals
               rw [hlen_fspec]
               exact hspecs_rets_cover fname fspec hfetchSpec_eq md'
                 (Func.mk fname' params rets body) p' hfetch
-            exact H_funcCall sconf ctx fname args outs md' (Func.mk fname' params rets body) p'
-              hfetch harity symEnv hbelow hvalid spec hspec_eq
+            exact H_funcCall sconf fname args outs md' (Func.mk fname' params rets body) p'
+              hfetch harity symEnv hbelow spec hspec_eq
     | .assign out e =>
         have heq_c : (fun env => evalCmd gconf globals p env (ComWithMD.mk md (Com.assign out e)))
             = (fun env => evalSimpleCmd gconf env (ComWithMD.mk md (Com.assign out e))) := by
@@ -6987,8 +6848,8 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals
               (ComWithMD.mk md (Com.assign out e))) := by
           funext symEnv; simp only [seCmd]
         rw [heq_c, heq_s]
-        exact TranslatesCorrectlyGiven_of_TranslatesCorrectly _ _ _ _ _ _ _
-          (H_simple sconf ctx (ComWithMD.mk md (Com.assign out e)))
+        exact TranslatesCorrectlyGiven_of_TranslatesCorrectly _ _ _ _ _ _
+          (H_simple sconf (ComWithMD.mk md (Com.assign out e)))
     | .new_array out size =>
         have heq_c : (fun env => evalCmd gconf globals p env (ComWithMD.mk md (Com.new_array out size)))
             = (fun env => evalSimpleCmd gconf env (ComWithMD.mk md (Com.new_array out size))) := by
@@ -6999,8 +6860,8 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals
               (ComWithMD.mk md (Com.new_array out size))) := by
           funext symEnv; simp only [seCmd]
         rw [heq_c, heq_s]
-        exact TranslatesCorrectlyGiven_of_TranslatesCorrectly _ _ _ _ _ _ _
-          (H_simple sconf ctx (ComWithMD.mk md (Com.new_array out size)))
+        exact TranslatesCorrectlyGiven_of_TranslatesCorrectly _ _ _ _ _ _
+          (H_simple sconf (ComWithMD.mk md (Com.new_array out size)))
     | .read_array out arr idx =>
         have heq_c : (fun env => evalCmd gconf globals p env
               (ComWithMD.mk md (Com.read_array out arr idx)))
@@ -7013,8 +6874,8 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals
               (ComWithMD.mk md (Com.read_array out arr idx))) := by
           funext symEnv; simp only [seCmd]
         rw [heq_c, heq_s]
-        exact TranslatesCorrectlyGiven_of_TranslatesCorrectly _ _ _ _ _ _ _
-          (H_simple sconf ctx (ComWithMD.mk md (Com.read_array out arr idx)))
+        exact TranslatesCorrectlyGiven_of_TranslatesCorrectly _ _ _ _ _ _
+          (H_simple sconf (ComWithMD.mk md (Com.read_array out arr idx)))
     | .write_array arr idx value =>
         have heq_c : (fun env => evalCmd gconf globals p env
               (ComWithMD.mk md (Com.write_array arr idx value)))
@@ -7027,8 +6888,8 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals
               (ComWithMD.mk md (Com.write_array arr idx value))) := by
           funext symEnv; simp only [seCmd]
         rw [heq_c, heq_s]
-        exact TranslatesCorrectlyGiven_of_TranslatesCorrectly _ _ _ _ _ _ _
-          (H_simple sconf ctx (ComWithMD.mk md (Com.write_array arr idx value)))
+        exact TranslatesCorrectlyGiven_of_TranslatesCorrectly _ _ _ _ _ _
+          (H_simple sconf (ComWithMD.mk md (Com.write_array arr idx value)))
     | .assert e =>
         have heq_c : (fun env => evalCmd gconf globals p env (ComWithMD.mk md (Com.assert e)))
             = (fun env => evalSimpleCmd gconf env (ComWithMD.mk md (Com.assert e))) := by
@@ -7039,8 +6900,8 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals
               (ComWithMD.mk md (Com.assert e))) := by
           funext symEnv; simp only [seCmd]
         rw [heq_c, heq_s]
-        exact TranslatesCorrectlyGiven_of_TranslatesCorrectly _ _ _ _ _ _ _
-          (H_simple sconf ctx (ComWithMD.mk md (Com.assert e)))
+        exact TranslatesCorrectlyGiven_of_TranslatesCorrectly _ _ _ _ _ _
+          (H_simple sconf (ComWithMD.mk md (Com.assert e)))
     | .copy_array out arr =>
         have heq_c : (fun env => evalCmd gconf globals p env (ComWithMD.mk md (Com.copy_array out arr)))
             = (fun env => evalSimpleCmd gconf env (ComWithMD.mk md (Com.copy_array out arr))) := by
@@ -7051,8 +6912,8 @@ theorem seCmd_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals
               (ComWithMD.mk md (Com.copy_array out arr))) := by
           funext symEnv; simp only [seCmd]
         rw [heq_c, heq_s]
-        exact TranslatesCorrectlyGiven_of_TranslatesCorrectly _ _ _ _ _ _ _
-          (H_simple sconf ctx (ComWithMD.mk md (Com.copy_array out arr)))
+        exact TranslatesCorrectlyGiven_of_TranslatesCorrectly _ _ _ _ _ _
+          (H_simple sconf (ComWithMD.mk md (Com.copy_array out arr)))
 termination_by (numOfLoopExpCom (ComWithMD.mk md cmd), sizeOfCom (ComWithMD.mk md cmd))
 decreasing_by
   all_goals
@@ -7072,15 +6933,15 @@ decreasing_by
 
 theorem seCmds_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c) (p : Prog c)
     (specs : List (FuncSpec c))
-    (H_simple : ∀ (sconf : SymExecConfig c) (ctx : FFFormula c) (i : ComWithMD c),
-      TranslatesCorrectly gconf sconf specs ctx (fun env => evalSimpleCmd gconf env i)
+    (H_simple : ∀ (sconf : SymExecConfig c) (i : ComWithMD c),
+      TranslatesCorrectly gconf sconf specs (fun env => evalSimpleCmd gconf env i)
         (fun symEnv => seSimpleCmd gconf sconf symEnv specs i))
-    (H_funcCall : ∀ (sconf : SymExecConfig c) (ctx : FFFormula c) (fname : FName)
+    (H_funcCall : ∀ (sconf : SymExecConfig c) (fname : FName)
         (args : List (SimpleExpr c))
         (outs : List VarID) (md : FuncMD) (func : Func c) (p' : Prog c),
       fetchFunc p fname = Except.ok (FuncWithMD.mk md func, p') →
       (match func with | Func.mk _ _ rets _ => outs.length = rets.length) →
-      TranslatesCorrectly gconf sconf specs ctx
+      TranslatesCorrectly gconf sconf specs
         (fun env => evalFuncCallCmd gconf globals p fname args outs env)
         (fun symEnv => seFuncCall gconf sconf symEnv specs fname args outs))
     (H_simple_domain : ∀ (sconf : SymExecConfig c) (symEnv : SymEnv c) (vars : VarIDSet)
@@ -7093,28 +6954,28 @@ theorem seCmds_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
       ∀ md func p'', fetchFunc p fname'' = Except.ok (FuncWithMD.mk md func, p'') →
         match func with | Func.mk _ _ rets _ => fspec.rets.length = rets.length)
     (vars : VarIDSet)
-    (sconf : SymExecConfig c) (ctx : FFFormula c) (cmds : List (ComWithMD c)) :
-    TranslatesCorrectlyGiven gconf sconf specs ctx
+    (sconf : SymExecConfig c) (cmds : List (ComWithMD c)) :
+    TranslatesCorrectlyGiven gconf sconf specs
       (fun symEnv => ∀ id, id ∈ definedVarsCmds vars cmds → symEnv.contains id)
       (fun env => evalCmds gconf globals p env cmds)
       (fun symEnv => seCmds gconf sconf symEnv specs cmds) := by
   cases cmds with
   | nil =>
-      intro symEnv hbelow hvalid _hdef spec hspec_eq
-      obtain ⟨spec2, hspec2_eq, hin, hmono, hfresh, hbel, houtbel, houtfresh, hvalidBinRep, hsound,
+      intro symEnv hbelow _hdef spec hspec_eq
+      obtain ⟨spec2, hspec2_eq, hin, hmono, hfresh, hbel, houtbel, houtfresh, hsound,
         hcomplete⟩ :=
-        noop_spec_correct gconf specs ctx sconf symEnv hbelow
+        noop_spec_correct gconf specs sconf symEnv hbelow
           (fun env => evalCmds gconf globals p env [])
           (by intro env; simp only [evalCmds])
           (fun symEnv' => seCmds gconf sconf symEnv' specs [])
           (by simp only [seCmds]; rfl)
       have hspec2 : spec = spec2 := by injection (hspec_eq.symm.trans hspec2_eq)
       subst hspec2
-      exact ⟨hin, hmono, hfresh, hbel, houtbel, houtfresh, hvalidBinRep, hsound, hcomplete⟩
+      exact ⟨hin, hmono, hfresh, hbel, houtbel, houtfresh, hsound, hcomplete⟩
   | cons cmd rest =>
       cases cmd with
       | mk md cmd' =>
-        intro symEnv hbelow hvalid hdef spec hspec_eq
+        intro symEnv hbelow hdef spec hspec_eq
         have hcmd_pre : ∀ id, id ∈ definedVarsCom vars cmd' → symEnv.contains id :=
           fun id hid => hdef id (by
             simp only [definedVarsCmds]
@@ -7123,10 +6984,10 @@ theorem seCmds_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
         | error e => simp [seCmds, hcmdSpec_eq] at hspec_eq
         | ok cmdSpec =>
         obtain ⟨hcmdSpec_in, hcmdSpec_mono, hcmdSpec_fresh, hcmdSpec_below,
-          hcmdSpec_outbelow, hcmdSpec_outfresh, _hcmdSpec_validBinRep, hcmdSpec_sound,
+          hcmdSpec_outbelow, hcmdSpec_outfresh, hcmdSpec_sound,
           hcmdSpec_complete⟩ :=
           seCmd_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
-            hspecs_rets_cover vars sconf ctx md cmd' symEnv hbelow hvalid hcmd_pre cmdSpec
+            hspecs_rets_cover vars sconf md cmd' symEnv hbelow hcmd_pre cmdSpec
             hcmdSpec_eq
         have hcmdDom := seCmd_domain_of_defined gconf sconf symEnv specs H_simple_domain vars md
           cmd' hcmd_pre cmdSpec hcmdSpec_eq
@@ -7143,12 +7004,12 @@ theorem seCmds_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
         | error e => simp [seCmds, hcmdSpec_eq, hcmdsSpec_eq] at hspec_eq
         | ok cmdsSpec =>
         obtain ⟨hcmdsSpec_in, hcmdsSpec_mono, hcmdsSpec_fresh,
-          hcmdsSpec_below, hcmdsSpec_outbelow, hcmdsSpec_outfresh, _hcmdsSpec_validBinRep,
+          hcmdsSpec_below, hcmdsSpec_outbelow, hcmdsSpec_outfresh,
           hcmdsSpec_sound, hcmdsSpec_complete⟩ :=
           seCmds_correct gconf globals p specs H_simple H_funcCall H_simple_domain hspecs_cover
-            hspecs_rets_cover vars { sconf with nextVarId := cmdSpec.nextVarId } ctx rest
+            hspecs_rets_cover vars { sconf with nextVarId := cmdSpec.nextVarId } rest
             cmdSpec.outSymEnv hcmdSpec_outbelow
-            (ValidBinRep_trivial gconf ctx cmdSpec.outSymEnv) hrest_pre cmdsSpec hcmdsSpec_eq
+            hrest_pre cmdsSpec hcmdsSpec_eq
         rw [← hcmdsSpec_in] at hcmdsSpec_sound hcmdsSpec_complete hcmdsSpec_fresh hcmdsSpec_outfresh
         have hcmdSpec_sound' : ∀ env assignment, EnvMatches assignment cmdSpec.inSymEnv env →
             ∀ env', evalCmd gconf globals p env (ComWithMD.mk md cmd') = Except.ok env' →
@@ -7187,7 +7048,7 @@ theorem seCmds_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
                 symEnv cmdSpec.outSymEnv)) cmdSpec cmdsSpec := by
             simp only [seCmds, hcmdSpec_eq, hcmdsSpec_eq]
           rw [← h]; exact hspec_eq
-        exact seqComposition_correct gconf sconf specs ctx _ symEnv hbelow
+        exact seqComposition_correct gconf sconf specs _ symEnv hbelow
           (fun env => evalCmd gconf globals p env (ComWithMD.mk md cmd'))
           (fun env => evalCmds gconf globals p env rest)
           (fun env => evalCmds gconf globals p env (ComWithMD.mk md cmd' :: rest))

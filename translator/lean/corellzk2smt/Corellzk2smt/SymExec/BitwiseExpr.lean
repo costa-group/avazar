@@ -12,8 +12,8 @@ Symbolic execution of the bitwise operators (`& | ^ << >>` and unary bitwise neg
 dispatched to from `seEvalExpr` (`SymExec/Assignment.lean`). Each `seExprXXX` is currently a
 permanent `"Not implemented yet"` stub -- `seEvalAssignmentConst` (`Assignment.lean`) already
 handles the case where both operands fully constant-fold; these are for the general,
-not-necessarily-constant case, still to be built (likely via the binary-expansion machinery in
-`SymExec/Correctness/BinaryExpansionCorrectness.lean`, once that's implemented for real).
+not-necessarily-constant case, still to be built via the binary expansion in
+`SymExec/BinaryExpansion.lean`.
 -/
 
 namespace Corellzk2smt.SymExec.BigStep

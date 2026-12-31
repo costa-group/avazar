@@ -26,18 +26,33 @@ structure SymExecConfig (c : ZKConfig) where
   deriving Repr, BEq, Inhabited
 
 
+/- A bit of a binary representation: either a known bit, or a finite field variable whose
+   value is always 0 or 1. -/
+inductive Bit where
+  | const : Bool → Bit
+  | var : FFVar → Bit
+  deriving Repr, DecidableEq, Inhabited
+
+/- The term that corresponds to a bit, to be used in formulas -/
+def Bit.toTerm {c : ZKConfig} (b : Bit) : FFTerm c :=
+  match b with
+  | .const true => FFTerm.val 1
+  | .const false => FFTerm.val 0
+  | .var v => FFTerm.var v
+
 /- A binary representation of a finite field variable. The first element of
-   the list corresponds to the least significant bit. -/
-abbrev bits (c : ZKConfig) := List (FFTerm c)
+   the list corresponds to the least significant bit. The maximum length is c.k, and it can
+   be shorter, in which case the remaining bits are 0. -/
+abbrev Bits := List Bit
 
 
 /- A structure representing a finite field variable along with its binary representation. The
    binary representation is optional, and is usually calculated the first time it is needed
    and then reused.
 -/
-structure FFVarWithBinRep (c : ZKConfig) where
+structure FFVarWithBinRep where
   var : FFVar
-  bits : Option (bits c)
+  bits : Option Bits
   deriving Repr, BEq, Inhabited
 
 
@@ -45,7 +60,7 @@ structure FFVarWithBinRep (c : ZKConfig) where
    field value or a field constraint variable
 -/
 inductive SimpleSymVal (c : ZKConfig) where
-  | ffvar : FFVarWithBinRep c → SimpleSymVal c
+  | ffvar : FFVarWithBinRep → SimpleSymVal c
   | const : FF c → SimpleSymVal c
   deriving Repr, BEq, Inhabited
 

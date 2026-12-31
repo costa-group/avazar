@@ -1091,6 +1091,7 @@ theorem constify_input_params_eq {c : ZKConfig} (symEnv : SymEnv c)
               simp only [simpleSymValToMacroCallParam, constifyMacroCallParam, hd]
           | ffvar vbr =>
               simp only [simpleValMatches] at hd
+              replace hd := hd.1
               simp only [simpleSymValToMacroCallParam, constifyMacroCallParam]
               have hmem : Var.ffv vbr.var ∈ symEnvVars symEnv :=
                 hsvvars (Var.ffv vbr.var) (by simp [simpleValVars, simpleValOwnVars])
@@ -1366,7 +1367,7 @@ theorem mintFreshRets_ff_only_outVals_symValMatches {c : ZKConfig} (assignment' 
             simpa using h0
           simp only [List.map_cons]
           refine List.Forall₂.cons ?_ ?_
-          · simp only [symValMatches, simpleValMatches, hhead]
+          · simp only [symValMatches, simpleValMatches_noBits, hhead]
           · apply ih (nextVarId + 1) (fun pm hpm => hff pm (List.mem_cons_of_mem _ hpm)) retVals
               (by simpa using hlen)
             intro i hi
@@ -1713,7 +1714,7 @@ theorem freshRetSymValue_symValMatches {c : ZKConfig} (assignment' : Assignment 
       cases v with
       | array _ => simp [ensureCorrectType] at ht
       | scalar x =>
-          simp only [freshRetSymValue, symValMatches, simpleValMatches]
+          simp only [freshRetSymValue, symValMatches, simpleValMatches_noBits]
           have h0 := hrange 0 (by simp [typeSize])
           simpa [flattenValueToFF] using h0
   | array n =>
@@ -1733,7 +1734,7 @@ theorem freshRetSymValue_symValMatches {c : ZKConfig} (assignment' : Assignment 
           · intro i hi
             simp only [List.length_map, List.length_range] at hi
             rw [range_map_getD _ _ i hi (SimpleSymVal.const 0)]
-            simp only [simpleValMatches]
+            simp only [simpleValMatches_noBits]
             have h1 := hrange i (by simp only [typeSize]; exact hi)
             simpa [flattenValueToFF] using h1
 
@@ -1922,6 +1923,7 @@ theorem constify_input_symvalues_eq {c : ZKConfig} (symEnv : SymEnv c)
                         constifyMacroCallParam, flattenValueParams, hd]
                   | ffvar vbr =>
                       simp only [symValMatches, simpleValMatches] at hd
+                      replace hd := hd.1
                       have hmem : Var.ffv vbr.var ∈ symEnvVars symEnv :=
                         hsvvars (Var.ffv vbr.var)
                           (by simp [symValVars, simpleValVars, simpleValOwnVars])
@@ -2205,7 +2207,7 @@ theorem mintFreshRets_outVals_vars_below {c : ZKConfig} :
 -- ---------------------------------------------------------------------------
 
 theorem seFuncCall_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c) (p : Prog c)
-    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c)
     (fname : FName) (args : List (SimpleExpr c)) (outs : List VarID)
     (fspec : FuncSpec c) (hspec_eq : fetchFuncSpec specs fname = Except.ok fspec)
     (hdef : fspec.evalProg = none)
@@ -2238,10 +2240,10 @@ theorem seFuncCall_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Gl
                  auxBool.map (fun v => MacroCallParam.const (Const.boolc v))))
               (macrosOf specs) = Except.ok true) →
           evalFunCall gconf globals p fname argVals = Except.ok retVals)) :
-    TranslatesCorrectly gconf sconf specs ctx
+    TranslatesCorrectly gconf sconf specs
       (fun env => evalFuncCallCmd gconf globals p fname args outs env)
       (fun symEnv => seFuncCall gconf sconf symEnv specs fname args outs) := by
-  intro symEnv hbelow _hvalid spec hspec_witness
+  intro symEnv hbelow spec hspec_witness
   have hspec_witness' := hspec_witness
   simp only [seFuncCall, seFuncCallSym, hspec_eq, hdef] at hspec_witness'
   cases hargSV_eq : resolveSimpleExprsToSymValue symEnv args with
@@ -2751,7 +2753,7 @@ theorem seFuncCall_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Gl
       spec = { inSymEnv := symEnv, outSymEnv := outSymEnv', f := cf, nextVarId := nv2 } := by
     injection (hspec_witness.symm.trans hseFuncCall_eq)
   subst hspec2
-  exact ⟨rfl, hmono, hfresh, hbelowProof, houtbelow, houtfresh, ValidBinRep_trivial gconf _ _,
+  exact ⟨rfl, hmono, hfresh, hbelowProof, houtbelow, houtfresh,
     hsound, hcomplete⟩
 
 end Corellzk2smt.SymExec.Correctness.FuncCallCorrectness

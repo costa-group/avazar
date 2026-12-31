@@ -170,51 +170,51 @@ theorem seEvalExprConcreteValue_correct {c : ZKConfig} (md : CmdMD) (gconf : Glo
     `seExprXXX_correct` immediately upgrades this theorem's coverage of that operator, and once
     all 24 are real, so is this. -/
 theorem seEvalExpr_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
-    (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (e : Expr c) :
-    TranslatesExprCorrectly gconf sconf specs ctx
+    (sconf : SymExecConfig c) (md : CmdMD) (e : Expr c) :
+    TranslatesExprCorrectly gconf sconf specs
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env e)
       (fun symEnv => seEvalExpr md gconf sconf symEnv specs e) := by
   match e with
   | .bop op s1 s2 =>
       match op with
-      | .add => simp only [seEvalExpr]; exact seExprAdd_correct gconf specs sconf ctx md s1 s2
-      | .sub => simp only [seEvalExpr]; exact seExprSub_correct gconf specs sconf ctx md s1 s2
-      | .mul => simp only [seEvalExpr]; exact seExprMul_correct gconf specs sconf ctx md s1 s2
-      | .div => simp only [seEvalExpr]; exact seExprDiv_correct gconf specs sconf ctx md s1 s2
-      | .pow => simp only [seEvalExpr]; exact seExprPow_correct gconf specs sconf ctx md s1 s2
+      | .add => simp only [seEvalExpr]; exact seExprAdd_correct gconf specs sconf md s1 s2
+      | .sub => simp only [seEvalExpr]; exact seExprSub_correct gconf specs sconf md s1 s2
+      | .mul => simp only [seEvalExpr]; exact seExprMul_correct gconf specs sconf md s1 s2
+      | .div => simp only [seEvalExpr]; exact seExprDiv_correct gconf specs sconf md s1 s2
+      | .pow => simp only [seEvalExpr]; exact seExprPow_correct gconf specs sconf md s1 s2
       | .uimod =>
-          simp only [seEvalExpr]; exact seExprUIMod_correct gconf specs sconf ctx md s1 s2
+          simp only [seEvalExpr]; exact seExprUIMod_correct gconf specs sconf md s1 s2
       | .uidiv =>
-          simp only [seEvalExpr]; exact seExprUIDiv_correct gconf specs sconf ctx md s1 s2
-      | .bor => simp only [seEvalExpr]; exact seExprBor_correct gconf specs sconf ctx md s1 s2
-      | .band => simp only [seEvalExpr]; exact seExprBAnd_correct gconf specs sconf ctx md s1 s2
-      | .eq => simp only [seEvalExpr]; exact seExprEq_correct gconf specs sconf ctx md s1 s2
-      | .neq => simp only [seEvalExpr]; exact seExprNeq_correct gconf specs sconf ctx md s1 s2
+          simp only [seEvalExpr]; exact seExprUIDiv_correct gconf specs sconf md s1 s2
+      | .bor => simp only [seEvalExpr]; exact seExprBor_correct gconf specs sconf md s1 s2
+      | .band => simp only [seEvalExpr]; exact seExprBAnd_correct gconf specs sconf md s1 s2
+      | .eq => simp only [seEvalExpr]; exact seExprEq_correct gconf specs sconf md s1 s2
+      | .neq => simp only [seEvalExpr]; exact seExprNeq_correct gconf specs sconf md s1 s2
       | .lt =>
-          simp only [seEvalExpr]; exact seExprLtSigned_correct gconf specs sconf ctx md s1 s2
+          simp only [seEvalExpr]; exact seExprLtSigned_correct gconf specs sconf md s1 s2
       | .le =>
-          simp only [seEvalExpr]; exact seExprLeSigned_correct gconf specs sconf ctx md s1 s2
+          simp only [seEvalExpr]; exact seExprLeSigned_correct gconf specs sconf md s1 s2
       | .gt =>
-          simp only [seEvalExpr]; exact seExprGtSigned_correct gconf specs sconf ctx md s1 s2
+          simp only [seEvalExpr]; exact seExprGtSigned_correct gconf specs sconf md s1 s2
       | .ge =>
-          simp only [seEvalExpr]; exact seExprGeSigned_correct gconf specs sconf ctx md s1 s2
+          simp only [seEvalExpr]; exact seExprGeSigned_correct gconf specs sconf md s1 s2
       | .and =>
-          simp only [seEvalExpr]; exact seExprBitwiseAND_correct gconf specs sconf ctx md s1 s2
+          simp only [seEvalExpr]; exact seExprBitwiseAND_correct gconf specs sconf md s1 s2
       | .or =>
-          simp only [seEvalExpr]; exact seExprBitwiseOR_correct gconf specs sconf ctx md s1 s2
+          simp only [seEvalExpr]; exact seExprBitwiseOR_correct gconf specs sconf md s1 s2
       | .xor =>
-          simp only [seEvalExpr]; exact seExprBitwiseXOR_correct gconf specs sconf ctx md s1 s2
+          simp only [seEvalExpr]; exact seExprBitwiseXOR_correct gconf specs sconf md s1 s2
       | .shl =>
-          simp only [seEvalExpr]; exact seExprBitwiseSHL_correct gconf specs sconf ctx md s1 s2
+          simp only [seEvalExpr]; exact seExprBitwiseSHL_correct gconf specs sconf md s1 s2
       | .shr =>
-          simp only [seEvalExpr]; exact seExprBitwiseSHR_correct gconf specs sconf ctx md s1 s2
+          simp only [seEvalExpr]; exact seExprBitwiseSHR_correct gconf specs sconf md s1 s2
   | .uop op s =>
       match op with
-      | .neg => simp only [seEvalExpr]; exact seExprNeg_correct gconf specs sconf ctx md s
-      | .bneg => simp only [seEvalExpr]; exact seExprBNeg_correct gconf specs sconf ctx md s
-      | .not => simp only [seEvalExpr]; exact seExprBitwiseNOT_correct gconf specs sconf ctx md s
+      | .neg => simp only [seEvalExpr]; exact seExprNeg_correct gconf specs sconf md s
+      | .bneg => simp only [seEvalExpr]; exact seExprBNeg_correct gconf specs sconf md s
+      | .not => simp only [seEvalExpr]; exact seExprBitwiseNOT_correct gconf specs sconf md s
   | .id s =>
-      simp only [seEvalExpr]; exact seExprId_correct gconf specs sconf ctx md s
+      simp only [seEvalExpr]; exact seExprId_correct gconf specs sconf md s
 
 /-- `seEvalExpr` never succeeds on a `.bop` shape *other than* `.add`/`.sub`/`.mul`/`.div`/`.pow`/
     `.uidiv`/`.uimod`/`.eq`/`.neq`/`.bor`/`.band`/`.lt`/`.gt` today -- every remaining dispatch
@@ -1018,22 +1018,22 @@ theorem seEvalExpr_neg_eq {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig c)
     result to `id` (`EnvMatches_setVar`) is the only new step over what `seEvalExpr_correct`
     itself already provides. -/
 theorem seEvalAssignmentNonConst_correct {c : ZKConfig} (gconf : GlobalConfig c)
-    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD)
     (id : VarID) (e : Expr c) :
-    TranslatesCorrectly gconf sconf specs ctx
+    TranslatesCorrectly gconf sconf specs
       (fun env => evalAssign md gconf env id e)
       (fun symEnv => seEvalAssignmentNonConst md gconf sconf symEnv specs id e) := by
-  intro symEnv hbelow hvalid spec hspec_eq
-  have hcontract := seEvalExpr_correct gconf specs sconf ctx md e symEnv hbelow hvalid
+  intro symEnv hbelow spec hspec_eq
+  have hcontract := seEvalExpr_correct gconf specs sconf md e symEnv hbelow
   cases hexpr : seEvalExpr md gconf sconf symEnv specs e with
   | error msg => simp [seEvalAssignmentNonConst, hexpr] at hspec_eq
   | ok espec =>
-  obtain ⟨hnv, hresult_sub, hfresh, hfbelow, houtbelow, houtfresh, _hvalidbin, hsound, hcomplete⟩ :=
+  obtain ⟨hnv, hresult_sub, hfresh, hfbelow, houtbelow, houtfresh, hsound, hcomplete⟩ :=
     hcontract espec hexpr
   simp only [seEvalAssignmentNonConst, hexpr] at hspec_eq
   injection hspec_eq with hspec_eq
   subst hspec_eq
-  refine ⟨rfl, hnv, hfresh, hfbelow, ?_, ?_, ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+  refine ⟨rfl, hnv, hfresh, hfbelow, ?_, ?_, ?_, ?_⟩
   · intro v hv
     rcases symEnvVars_setVar_subset espec.outSymEnv id (SymValue.simple espec.result) v hv
       with h | h
@@ -1077,12 +1077,12 @@ theorem seEvalAssignmentNonConst_correct {c : ZKConfig} (gconf : GlobalConfig c)
     `f := FFFormula.true` means there's no real constraint to satisfy, and the newly-bound `id` is
     a bare constant, not a fresh variable, so nothing needs solving for. -/
 theorem seEvalAssignmentConst_correct {c : ZKConfig} (gconf : GlobalConfig c)
-    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD)
     (id : VarID) (e : Expr c) :
-    TranslatesCorrectly gconf sconf specs ctx
+    TranslatesCorrectly gconf sconf specs
       (fun env => evalAssign md gconf env id e)
       (fun symEnv => seEvalAssignmentConst md gconf sconf symEnv specs id e) := by
-  intro symEnv hbelow _hvalid spec hspec_eq
+  intro symEnv hbelow spec hspec_eq
   cases heval : Corellzk2smt.SymExec.BigStep.evalExpr md gconf sconf symEnv specs id e with
   | error msg => simp [seEvalAssignmentConst, heval] at hspec_eq
   | ok r =>
@@ -1091,7 +1091,7 @@ theorem seEvalAssignmentConst_correct {c : ZKConfig} (gconf : GlobalConfig c)
   simp only [seEvalAssignmentConst, heval] at hspec_eq
   injection hspec_eq with hspec_eq
   subst hspec_eq
-  refine ⟨rfl, le_refl _, ?_, ?_, ?_, ?_, ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+  refine ⟨rfl, le_refl _, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro v' hv'
     rcases Std.TreeSet.mem_union_iff.mp hv' with h | h <;>
       simp only [ffVarsOfFormula, bVarsOfFormula] at h <;>
@@ -1139,32 +1139,32 @@ theorem seEvalAssignmentConst_correct {c : ZKConfig} (gconf : GlobalConfig c)
     tries `seEvalAssignmentConst` first and only falls back to `seEvalAssignmentNonConst` when
     that errors, so its success cases coincide exactly with one or the other's own. -/
 theorem seEvalAssignment_correct {c : ZKConfig} (gconf : GlobalConfig c)
-    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD)
     (id : VarID) (e : Expr c) :
-    TranslatesCorrectly gconf sconf specs ctx
+    TranslatesCorrectly gconf sconf specs
       (fun env => evalAssign md gconf env id e)
       (fun symEnv => seEvalAssignment md gconf sconf symEnv specs id e) := by
-  intro symEnv hbelow hvalid spec hspec_eq
+  intro symEnv hbelow spec hspec_eq
   simp only [seEvalAssignment] at hspec_eq
   cases hconst : seEvalAssignmentConst md gconf sconf symEnv specs id e with
   | ok spec' =>
       rw [hconst] at hspec_eq
       injection hspec_eq with hspec_eq
       subst hspec_eq
-      exact seEvalAssignmentConst_correct gconf specs sconf ctx md id e symEnv hbelow hvalid
+      exact seEvalAssignmentConst_correct gconf specs sconf md id e symEnv hbelow
         spec' hconst
   | error msg =>
       rw [hconst] at hspec_eq
-      exact seEvalAssignmentNonConst_correct gconf specs sconf ctx md id e symEnv hbelow hvalid
+      exact seEvalAssignmentNonConst_correct gconf specs sconf md id e symEnv hbelow
         spec hspec_eq
 
 /-- `seAssert` correctly translates `evalAssert`: the formula holds iff the value is 1. -/
 theorem seAssert_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
-    (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (e : SimpleExpr c) :
-    TranslatesCorrectly gconf sconf specs ctx
+    (sconf : SymExecConfig c) (md : CmdMD) (e : SimpleExpr c) :
+    TranslatesCorrectly gconf sconf specs
       (fun env => evalAssert md gconf env e)
       (fun symEnv => seAssert md gconf sconf symEnv specs e) := by
-  intro symEnv hbelow _hvalid spec hspec_eq
+  intro symEnv hbelow spec hspec_eq
   cases hr : resolveSimpleExpr symEnv e with
   | error msg => simp [seAssert, hr] at hspec_eq
   | ok sv =>
@@ -1189,7 +1189,7 @@ theorem seAssert_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (
         intro a v hm
         simp only [evalFormula, evalTerm_simpleSymValToTerm gconf a sv v _ hm, evalTerm]
       refine ⟨rfl, le_refl _, fun v hv => Or.inl (hvars v hv), fun v hv => hbelow v (hvars v hv),
-        hbelow, fun v hv => Or.inl hv, ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+        hbelow, fun v hv => Or.inl hv, ?_, ?_⟩
       · intro env assignment hmatch env' hc
         obtain ⟨v, hv, hm⟩ := resolveSimpleExpr_correct symEnv e env assignment sv hmatch hr
         simp only [evalAssert, hv] at hc

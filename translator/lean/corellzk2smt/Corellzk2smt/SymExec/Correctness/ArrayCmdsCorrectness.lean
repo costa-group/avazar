@@ -335,11 +335,11 @@ theorem newArrayEqf_names_below {c : ZKConfig} (nv size : Nat) (badName : String
     `mintFreshRetWithEq`'s array branch (`FuncCorrectness.lean`/`FuncCallCorrectness.lean`) carry
     over directly. -/
 theorem seNewArray_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
-    (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (id : VarID) (size : SimpleExpr c) :
-    TranslatesCorrectly gconf sconf specs ctx
+    (sconf : SymExecConfig c) (md : CmdMD) (id : VarID) (size : SimpleExpr c) :
+    TranslatesCorrectly gconf sconf specs
       (fun env => evalNewArray md gconf env id size)
       (fun symEnv => seNewArray md gconf sconf symEnv specs id size) := by
-  intro symEnv hbelow _hvalid spec hspec_eq
+  intro symEnv hbelow spec hspec_eq
   cases hsize : tryEvalSimpleExprToFFValue symEnv size with
   | error msg => simp [seNewArray, hsize] at hspec_eq
   | ok sizeValue =>
@@ -356,12 +356,12 @@ theorem seNewArray_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List
               FFFormula.and FFFormula.true = newArrayEqf nv n := seNewArray_eqf_eq nv n
           have harr_eq : SymValue.array
               (((List.range n).map (fun i => nv + i)).map
-                (fun v => SimpleSymVal.ffvar (⟨v, none⟩ : FFVarWithBinRep c))).toArray =
+                (fun v => SimpleSymVal.ffvar (⟨v, none⟩ : FFVarWithBinRep))).toArray =
               freshRetSymValue (c := c) nv (VarType.array n) := by
             simp only [freshRetSymValue, List.map_map]
             rfl
           clear_value nv n
-          refine ⟨rfl, Nat.le_add_right _ _, ?_, ?_, ?_, ?_, ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+          refine ⟨rfl, Nat.le_add_right _ _, ?_, ?_, ?_, ?_, ?_, ?_⟩
           · intro v' hv'
             rw [heqf_eq] at hv'
             obtain ⟨i, hi, hveq⟩ := newArrayEqf_vars_range nv n v' hv'
@@ -486,7 +486,7 @@ theorem seNewArray_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List
           simp only [seNewArray, hsize, hnew] at hspec_eq
           injection hspec_eq with hspec_eq
           subst hspec_eq
-          refine ⟨rfl, le_refl _, ?_, ?_, ?_, ?_, ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+          refine ⟨rfl, le_refl _, ?_, ?_, ?_, ?_, ?_, ?_⟩
           · intro v' hv'
             rcases Std.TreeSet.mem_union_iff.mp hv' with h | h <;>
               simp only [ffVarsOfFormula, bVarsOfFormula] at h <;>
@@ -557,12 +557,12 @@ private theorem list_forall2_get {α β : Type} {R : α → β → Prop} :
     `a[indexValue.val]`, so `EnvMatches` for the new `outSymEnv` reduces to the pointwise match
     `EnvMatches` already gives for that array element (via `List.Forall₂`), not anything new. -/
 theorem seReadArrayConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c)
-    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD)
     (out a : VarID) (index : SimpleExpr c) :
-    TranslatesCorrectly gconf sconf specs ctx
+    TranslatesCorrectly gconf sconf specs
       (fun env => evalReadArray md gconf env out a index)
       (fun symEnv => seReadArrayConstantIdx md gconf sconf symEnv specs out a index) := by
-  intro symEnv hbelow _hvalid spec hspec_eq
+  intro symEnv hbelow spec hspec_eq
   cases hidx : tryEvalSimpleExprToFFValue symEnv index with
   | error msg => simp [seReadArrayConstantIdx, hidx] at hspec_eq
   | ok indexValue =>
@@ -596,7 +596,7 @@ theorem seReadArrayConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c)
                           (simpleSymValToTerm (arr[indexValue.val]'h))) := by
                       simp only [ffVarsOfFormula, ffVarsOfTerm, Std.TreeSet.mem_union_iff]
                       exact Or.inl (Std.TreeSet.mem_insert_self ..)
-                    refine ⟨rfl, Nat.le_succ _, ?_, ?_, ?_, ?_, ValidBinRep_trivial gconf _ _,
+                    refine ⟨rfl, Nat.le_succ _, ?_, ?_, ?_, ?_,
                       ?_, ?_⟩
                     · intro v' hv'
                       rcases Std.TreeSet.mem_union_iff.mp hv' with hff | hb
@@ -726,7 +726,7 @@ theorem seReadArrayConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c)
                               (Value.scalar (varr[indexValue.val]'h'))
                               (EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env
                                 hagreeff hmatch)
-                              (by simp only [symValMatches, simpleValMatches, hffeval])
+                              (by simp only [symValMatches, simpleValMatches_noBits, hffeval])
                     · intro env assignment hmatch assignment' hagree heval_f
                       have hmatch' : EnvMatches assignment' symEnv env :=
                         EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env hagree
@@ -762,12 +762,12 @@ theorem seReadArrayConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c)
                           · exact EnvMatches_setVar assignment' symEnv env out
                               (SymValue.simple (SimpleSymVal.ffvar ⟨sconf.nextVarId, none⟩))
                               (Value.scalar (varr[indexValue.val]'h')) hmatch'
-                              (by simp only [symValMatches, simpleValMatches, hffeq])
+                              (by simp only [symValMatches, simpleValMatches_noBits, hffeq])
                 | false =>
                     simp only [hnew] at hspec_eq
                     injection hspec_eq with hspec_eq
                     subst hspec_eq
-                    refine ⟨rfl, le_refl _, ?_, ?_, ?_, ?_, ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+                    refine ⟨rfl, le_refl _, ?_, ?_, ?_, ?_, ?_, ?_⟩
                     · intro v' hv'
                       rcases Std.TreeSet.mem_union_iff.mp hv' with h' | h' <;>
                         simp only [ffVarsOfFormula, bVarsOfFormula] at h' <;>
@@ -1009,12 +1009,12 @@ theorem evalReadArray_eq {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig c) (e
 
 /-- `seReadArrayNonConstantIdx` correctly translates `evalReadArray`. -/
 theorem seReadArrayNonConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c)
-    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD)
     (out a : VarID) (index : SimpleExpr c) :
-    TranslatesCorrectly gconf sconf specs ctx
+    TranslatesCorrectly gconf sconf specs
       (fun env => evalReadArray md gconf env out a index)
       (fun symEnv => seReadArrayNonConstantIdx md gconf sconf symEnv specs out a index) := by
-  intro symEnv hbelow _hvalid spec hspec_eq
+  intro symEnv hbelow spec hspec_eq
   obtain ⟨idx, arr, hidx, hg, rfl⟩ :=
     seReadArrayNonConstantIdx_ok md gconf sconf symEnv specs out a index spec hspec_eq
   have hsub_arr : symValVars (SymValue.array arr) ⊆ symEnvVars symEnv :=
@@ -1073,7 +1073,7 @@ theorem seReadArrayNonConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c
             varr.toList 0 hvv (Nat.zero_le _)⟩
   refine ⟨rfl, Nat.le_succ _, fun v hv => hfresh v (hvars_f v hv),
     fun v hv => hlt v (hvars_f v hv), fun v hv => hlt v (hvars_env v hv),
-    fun v hv => hfresh v (hvars_env v hv), ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+    fun v hv => hfresh v (hvars_env v hv), ?_, ?_⟩
   · intro env assignment hmatch env' hc
     obtain ⟨iv, varr, hiv, henv, hlen, _⟩ := hmain env assignment hmatch
     obtain ⟨v, hget, rfl⟩ := (evalReadArray_eq md gconf env out a index iv varr hiv henv env').mp hc
@@ -1104,7 +1104,7 @@ theorem seReadArrayNonConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c
         (readArrayChain_out_mem idx sconf.nextVarId arr.toList 0 hne)
     · rw [heval, hget, hout]; simp
     · exact EnvMatches_setVar assignment' symEnv env out _ _ hmatch'
-        (by simp only [symValMatches, simpleValMatches, hout])
+        (by simp only [symValMatches, simpleValMatches_noBits, hout])
   · intro env assignment hmatch assignment' hagree heval_f
     have hmatch' : EnvMatches assignment' symEnv env :=
       EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env hagree hmatch
@@ -1116,22 +1116,22 @@ theorem seReadArrayNonConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c
     refine ⟨_, (evalReadArray_eq md gconf env out a index iv varr hiv henv _).mpr
       ⟨_, hget, rfl⟩, ?_⟩
     exact EnvMatches_setVar assignment' symEnv env out _ _ hmatch'
-      (by simp only [symValMatches, simpleValMatches])
+      (by simp only [symValMatches, simpleValMatches_noBits])
 
 /-- `seReadArray` correctly translates `evalReadArray` -- pure dispatch on whether the index is
     constant. -/
 theorem seReadArray_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
-    (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (out a : VarID)
+    (sconf : SymExecConfig c) (md : CmdMD) (out a : VarID)
     (index : SimpleExpr c) :
-    TranslatesCorrectly gconf sconf specs ctx
+    TranslatesCorrectly gconf sconf specs
       (fun env => evalReadArray md gconf env out a index)
       (fun symEnv => seReadArray md gconf sconf symEnv specs out a index) := by
-  intro symEnv hbelow hvalid spec hspec_eq
+  intro symEnv hbelow spec hspec_eq
   rcases seReadArray_ok md gconf sconf symEnv specs out a index spec hspec_eq with h | h
-  · exact seReadArrayConstantIdx_correct gconf specs sconf ctx md out a index symEnv hbelow
-      hvalid spec h
-  · exact seReadArrayNonConstantIdx_correct gconf specs sconf ctx md out a index symEnv hbelow
-      hvalid spec h
+  · exact seReadArrayConstantIdx_correct gconf specs sconf md out a index symEnv hbelow
+      spec h
+  · exact seReadArrayNonConstantIdx_correct gconf specs sconf md out a index symEnv hbelow
+      spec h
 
 /-- `List.Forall₂` is preserved under simultaneously setting the same index on both lists, when
     the new elements are also `R`-related -- lets a symbolic array write's updated array stay
@@ -1155,12 +1155,12 @@ private theorem list_forall2_set {α β : Type} {R : α → β → Prop} :
     already gives (via `List.Forall₂`/`list_forall2_set`), and the touched position matches by
     `resolveSimpleExpr_correct`. -/
 theorem seWriteArrayConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c)
-    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD)
     (a : VarID) (index value : SimpleExpr c) :
-    TranslatesCorrectly gconf sconf specs ctx
+    TranslatesCorrectly gconf sconf specs
       (fun env => evalWriteArray md gconf env a index value)
       (fun symEnv => seWriteArrayConstantIdx md gconf sconf symEnv specs a index value) := by
-  intro symEnv hbelow _hvalid spec hspec_eq
+  intro symEnv hbelow spec hspec_eq
   cases hidx : tryEvalSimpleExprToFFValue symEnv index with
   | error msg => simp [seWriteArrayConstantIdx, hidx] at hspec_eq
   | ok indexValue =>
@@ -1222,7 +1222,7 @@ theorem seWriteArrayConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c)
                                 · exact Or.inr (Var_compare_eq_iff_eq.mp heq).symm
                                 · exact absurd hmem Std.TreeSet.not_mem_emptyc
                               · exact absurd hh' Std.TreeSet.not_mem_emptyc
-                        refine ⟨rfl, Nat.le_succ _, ?_, ?_, ?_, ?_, ValidBinRep_trivial gconf _ _,
+                        refine ⟨rfl, Nat.le_succ _, ?_, ?_, ?_, ?_,
                           ?_, ?_⟩
                         · intro v' hv'
                           rcases Std.TreeSet.mem_union_iff.mp hv' with hff | hb
@@ -1346,7 +1346,7 @@ theorem seWriteArrayConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c)
                                   hsub_arr_elems hagreeff hvv
                               have hnewElemMatch : simpleValMatches assignment'
                                   (SimpleSymVal.ffvar ⟨sconf.nextVarId, none⟩) valueVal := by
-                                simp only [simpleValMatches, hffeval]
+                                simp only [simpleValMatches_noBits, hffeval]
                               have hmatchArr : List.Forall₂ (simpleValMatches assignment')
                                   (arr.set indexValue.val
                                     (SimpleSymVal.ffvar ⟨sconf.nextVarId, none⟩)).toList
@@ -1394,7 +1394,7 @@ theorem seWriteArrayConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c)
                                 (beq_iff_eq ..).mp heval_f
                               have hnewElemMatch : simpleValMatches assignment'
                                   (SimpleSymVal.ffvar ⟨sconf.nextVarId, none⟩) valueVal := by
-                                simp only [simpleValMatches, hffeq]
+                                simp only [simpleValMatches_noBits, hffeq]
                               have hmatchArr : List.Forall₂ (simpleValMatches assignment')
                                   (arr.set indexValue.val
                                     (SimpleSymVal.ffvar ⟨sconf.nextVarId, none⟩)).toList
@@ -1434,7 +1434,7 @@ theorem seWriteArrayConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c)
                                 hsub_arr v' hvx
                             · rw [hx'] at hvx
                               exact hsub_v v' hvx
-                        refine ⟨rfl, le_refl _, ?_, ?_, ?_, ?_, ValidBinRep_trivial gconf _ _, ?_,
+                        refine ⟨rfl, le_refl _, ?_, ?_, ?_, ?_, ?_,
                           ?_⟩
                         · intro v' hv'
                           rcases Std.TreeSet.mem_union_iff.mp hv' with hh | hh <;>
@@ -1525,20 +1525,20 @@ theorem seWriteArrayConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c)
     which is a permanent `"TBD"` stub, so `seWriteArray`'s success cases coincide exactly with
     `seWriteArrayConstantIdx`'s own. -/
 theorem seWriteArray_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
-    (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (a : VarID)
+    (sconf : SymExecConfig c) (md : CmdMD) (a : VarID)
     (index value : SimpleExpr c) :
-    TranslatesCorrectly gconf sconf specs ctx
+    TranslatesCorrectly gconf sconf specs
       (fun env => evalWriteArray md gconf env a index value)
       (fun symEnv => seWriteArray md gconf sconf symEnv specs a index value) := by
-  intro symEnv hbelow hvalid spec hspec_eq
+  intro symEnv hbelow spec hspec_eq
   simp only [seWriteArray] at hspec_eq
   cases hconst : seWriteArrayConstantIdx md gconf sconf symEnv specs a index value with
   | ok spec' =>
       rw [hconst] at hspec_eq
       injection hspec_eq with hspec_eq
       subst hspec_eq
-      exact seWriteArrayConstantIdx_correct gconf specs sconf ctx md a index value symEnv hbelow
-        hvalid spec' hconst
+      exact seWriteArrayConstantIdx_correct gconf specs sconf md a index value symEnv hbelow
+        spec' hconst
   | error msg =>
       rw [hconst] at hspec_eq
       simp [seWriteArrayNonConstantIdx] at hspec_eq
@@ -1546,11 +1546,11 @@ theorem seWriteArray_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : Li
 /-- `seCopyArray` correctly translates `evalCopyArray`. Genuinely open, same reason as
     `seEvalAssignment_correct`. -/
 theorem seCopyArray_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
-    (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (out a : VarID) :
-    TranslatesCorrectly gconf sconf specs ctx
+    (sconf : SymExecConfig c) (md : CmdMD) (out a : VarID) :
+    TranslatesCorrectly gconf sconf specs
       (fun env => evalCopyArray md gconf env out a)
       (fun symEnv => seCopyArray md gconf sconf symEnv specs out a) := by
-  intro symEnv hbelow _hvalid spec hspec_eq
+  intro symEnv hbelow spec hspec_eq
   cases hg : symEnv.get? a with
   | none =>
       simp [seCopyArray, Corellzk2smt.SymExec.Basic.getVar, ← Std.TreeMap.get?_eq_getElem?,
@@ -1561,7 +1561,7 @@ theorem seCopyArray_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : Lis
       injection hspec_eq with hspec_eq
       subst hspec_eq
       have hsub : symValVars v ⊆ symEnvVars symEnv := symValVars_subset_symEnvVars symEnv a v hg
-      refine ⟨rfl, le_refl _, ?_, ?_, ?_, ?_, ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+      refine ⟨rfl, le_refl _, ?_, ?_, ?_, ?_, ?_, ?_⟩
       · intro v' hv'
         rcases Std.TreeSet.mem_union_iff.mp hv' with hh | hh <;>
           simp only [ffVarsOfFormula, bVarsOfFormula] at hh <;>

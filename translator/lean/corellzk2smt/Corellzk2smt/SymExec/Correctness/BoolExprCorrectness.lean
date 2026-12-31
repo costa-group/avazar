@@ -36,12 +36,12 @@ open Corellzk2smt.SymExec.BinaryExpansion
     0`, `1` otherwise -- lining up exactly with `evalBor`'s own `if v1 = 0 && v2 = 0 then 0 else
     1`, plus the same `bool_ffterm` boolean tag as `seExprEq`. -/
 theorem seExprBor_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
-    (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (e1 e2 : SimpleExpr c) :
-    TranslatesExprCorrectly gconf sconf specs ctx
+    (sconf : SymExecConfig c) (md : CmdMD) (e1 e2 : SimpleExpr c) :
+    TranslatesExprCorrectly gconf sconf specs
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.bor e1 e2))
       (fun symEnv => seExprBor md gconf sconf symEnv specs e1 e2) := by
-  intro symEnv hbelow _hvalid espec hspec_eq
+  intro symEnv hbelow espec hspec_eq
   simp only [seExprBor] at hspec_eq
   cases hres1 : resolveSimpleExpr symEnv e1 with
   | error msg => rw [hres1] at hspec_eq; simp at hspec_eq
@@ -80,7 +80,7 @@ theorem seExprBor_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
             simp only [ffVarsOfFormula]
             exact Std.TreeSet.mem_union_of_left hmemF_eq
           refine ⟨Nat.le_succ _, ?_, ?_, ?_, varSetBelow_mono (Nat.le_succ _) hbelow,
-            fun v' hv' => Or.inl hv', ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+            fun v' hv' => Or.inl hv', ?_, ?_⟩
           · intro v' hv'
             simp only [simpleValVars, simpleValOwnVars, Option.map_none, Option.getD_none,
               Std.TreeSet.mem_union_iff] at hv'
@@ -267,7 +267,7 @@ theorem seExprBor_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
                     (FFTerm.val 0) (FFTerm.val 1)))
                 fbool (macrosOf specs)
                 hf_eq_true hf_bool_true
-            · simp only [simpleValMatches, hffeval]
+            · simp only [simpleValMatches_noBits, hffeval]
           · intro env assignment hmatch assignment' hagree heval_f
             have hmatch' : EnvMatches assignment' symEnv env :=
               EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env hagree hmatch
@@ -304,19 +304,19 @@ theorem seExprBor_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
             refine ⟨evalBor val1' val2', ?_, hmatch', ?_⟩
             · simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hval1', hval2',
                 evalBor]
-            · simp only [simpleValMatches, hffeq]
+            · simp only [simpleValMatches_noBits, hffeq]
 
 /-- `seExprBAnd` mints one fresh var `outFFVar`, tied down by a single equation to a term-level
     `ite` over the condition "either operand is `0`" -- `outFFVar = 0` when `v1Term = 0 ∨ v2Term =
     0`, `1` otherwise -- lining up exactly with `evalBand`'s own `if v1 = 0 || v2 = 0 then 0 else
     1`, plus the same `bool_ffterm` boolean tag as `seExprEq`. -/
 theorem seExprBAnd_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
-    (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (e1 e2 : SimpleExpr c) :
-    TranslatesExprCorrectly gconf sconf specs ctx
+    (sconf : SymExecConfig c) (md : CmdMD) (e1 e2 : SimpleExpr c) :
+    TranslatesExprCorrectly gconf sconf specs
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.band e1 e2))
       (fun symEnv => seExprBAnd md gconf sconf symEnv specs e1 e2) := by
-  intro symEnv hbelow _hvalid espec hspec_eq
+  intro symEnv hbelow espec hspec_eq
   simp only [seExprBAnd] at hspec_eq
   cases hres1 : resolveSimpleExpr symEnv e1 with
   | error msg => rw [hres1] at hspec_eq; simp at hspec_eq
@@ -355,7 +355,7 @@ theorem seExprBAnd_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List
             simp only [ffVarsOfFormula]
             exact Std.TreeSet.mem_union_of_left hmemF_eq
           refine ⟨Nat.le_succ _, ?_, ?_, ?_, varSetBelow_mono (Nat.le_succ _) hbelow,
-            fun v' hv' => Or.inl hv', ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+            fun v' hv' => Or.inl hv', ?_, ?_⟩
           · intro v' hv'
             simp only [simpleValVars, simpleValOwnVars, Option.map_none, Option.getD_none,
               Std.TreeSet.mem_union_iff] at hv'
@@ -542,7 +542,7 @@ theorem seExprBAnd_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List
                     (FFTerm.val 0) (FFTerm.val 1)))
                 fbool (macrosOf specs)
                 hf_eq_true hf_bool_true
-            · simp only [simpleValMatches, hffeval]
+            · simp only [simpleValMatches_noBits, hffeval]
           · intro env assignment hmatch assignment' hagree heval_f
             have hmatch' : EnvMatches assignment' symEnv env :=
               EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env hagree hmatch
@@ -579,18 +579,18 @@ theorem seExprBAnd_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List
             refine ⟨evalBand val1' val2', ?_, hmatch', ?_⟩
             · simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hval1', hval2',
                 evalBand]
-            · simp only [simpleValMatches, hffeq]
+            · simp only [simpleValMatches_noBits, hffeq]
 
 /-- `seExprBNeg` mints one fresh var `outFFVar`, tied down by a single equation to a term-level
     `ite` on `vTerm = 0` -- `outFFVar = 1` when `vTerm = 0`, `0` otherwise -- lining up exactly
     with `evalBneg`'s own `if v = 0 then 1 else 0`, plus the same `bool_ffterm` boolean tag as
     `seExprEq`. -/
 theorem seExprBNeg_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
-    (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (e1 : SimpleExpr c) :
-    TranslatesExprCorrectly gconf sconf specs ctx
+    (sconf : SymExecConfig c) (md : CmdMD) (e1 : SimpleExpr c) :
+    TranslatesExprCorrectly gconf sconf specs
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env (Expr.uop UnOp.bneg e1))
       (fun symEnv => seExprBNeg md gconf sconf symEnv specs e1) := by
-  intro symEnv hbelow _hvalid espec hspec_eq
+  intro symEnv hbelow espec hspec_eq
   simp only [seExprBNeg] at hspec_eq
   cases hres : resolveSimpleExpr symEnv e1 with
   | error msg => rw [hres] at hspec_eq; simp at hspec_eq
@@ -619,7 +619,7 @@ theorem seExprBNeg_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List
         simp only [ffVarsOfFormula]
         exact Std.TreeSet.mem_union_of_left hmemF_eq
       refine ⟨Nat.le_succ _, ?_, ?_, ?_, varSetBelow_mono (Nat.le_succ _) hbelow,
-        fun v' hv' => Or.inl hv', ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+        fun v' hv' => Or.inl hv', ?_, ?_⟩
       · intro v' hv'
         simp only [simpleValVars, simpleValOwnVars, Option.map_none, Option.getD_none,
           Std.TreeSet.mem_union_iff] at hv'
@@ -769,7 +769,7 @@ theorem seExprBNeg_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List
                 (FFTerm.val 1) (FFTerm.val 0)))
             fbool (macrosOf specs)
             hf_eq_true hf_bool_true
-        · simp only [simpleValMatches, hffeval]
+        · simp only [simpleValMatches_noBits, hffeval]
       · intro env assignment hmatch assignment' hagree heval_f
         have hmatch' : EnvMatches assignment' symEnv env :=
           EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env hagree hmatch
@@ -795,7 +795,7 @@ theorem seExprBNeg_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List
           (beq_iff_eq ..).mp heval_feq
         refine ⟨evalBneg val', ?_, hmatch', ?_⟩
         · simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hval', evalBneg]
-        · simp only [simpleValMatches, hffeq]
+        · simp only [simpleValMatches_noBits, hffeq]
 
 /-- `seExprEq` mints one fresh var `outFFVar`, tied down by a single equation to a term-level
     `ite` on `v1Term = v2Term` -- structurally the same "mint one fresh var, tie it down" shape as
@@ -805,12 +805,12 @@ theorem seExprBNeg_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List
     picks which branch of the `ite` evaluates and lines up exactly with `evalEq`'s own `if v1 = v2
     then 1 else 0`. -/
 theorem seExprEq_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
-    (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (e1 e2 : SimpleExpr c) :
-    TranslatesExprCorrectly gconf sconf specs ctx
+    (sconf : SymExecConfig c) (md : CmdMD) (e1 e2 : SimpleExpr c) :
+    TranslatesExprCorrectly gconf sconf specs
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.eq e1 e2))
       (fun symEnv => seExprEq md gconf sconf symEnv specs e1 e2) := by
-  intro symEnv hbelow _hvalid espec hspec_eq
+  intro symEnv hbelow espec hspec_eq
   simp only [seExprEq] at hspec_eq
   cases hres1 : resolveSimpleExpr symEnv e1 with
   | error msg => rw [hres1] at hspec_eq; simp at hspec_eq
@@ -845,7 +845,7 @@ theorem seExprEq_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (
             simp only [ffVarsOfFormula]
             exact Std.TreeSet.mem_union_of_left hmemF_eq
           refine ⟨Nat.le_succ _, ?_, ?_, ?_, varSetBelow_mono (Nat.le_succ _) hbelow,
-            fun v' hv' => Or.inl hv', ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+            fun v' hv' => Or.inl hv', ?_, ?_⟩
           · intro v' hv'
             simp only [simpleValVars, simpleValOwnVars, Option.map_none, Option.getD_none,
               Std.TreeSet.mem_union_iff] at hv'
@@ -1009,7 +1009,7 @@ theorem seExprEq_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (
                     (FFTerm.val 1) (FFTerm.val 0)))
                 fbool (macrosOf specs)
                 hf_eq_true hf_bool_true
-            · simp only [simpleValMatches, hffeval]
+            · simp only [simpleValMatches_noBits, hffeval]
           · intro env assignment hmatch assignment' hagree heval_f
             have hmatch' : EnvMatches assignment' symEnv env :=
               EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env hagree hmatch
@@ -1041,18 +1041,18 @@ theorem seExprEq_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (
             refine ⟨if val1' = val2' then (1 : FF c) else 0, ?_, hmatch', ?_⟩
             · simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hval1', hval2',
                 evalEq]
-            · simp only [simpleValMatches, hffeq]
+            · simp only [simpleValMatches_noBits, hffeq]
 
 /-- Mirror of `seExprEq_correct`, for `seExprNeq` -- same proof shape, `evalNeq` in place of
     `evalEq`, the two `ite` branches swapped (`0`/`1` instead of `1`/`0`), and the same
     `bool_ffterm` boolean-tag conjunct on the fresh var. -/
 theorem seExprNeq_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
-    (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (e1 e2 : SimpleExpr c) :
-    TranslatesExprCorrectly gconf sconf specs ctx
+    (sconf : SymExecConfig c) (md : CmdMD) (e1 e2 : SimpleExpr c) :
+    TranslatesExprCorrectly gconf sconf specs
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.neq e1 e2))
       (fun symEnv => seExprNeq md gconf sconf symEnv specs e1 e2) := by
-  intro symEnv hbelow _hvalid espec hspec_eq
+  intro symEnv hbelow espec hspec_eq
   simp only [seExprNeq] at hspec_eq
   cases hres1 : resolveSimpleExpr symEnv e1 with
   | error msg => rw [hres1] at hspec_eq; simp at hspec_eq
@@ -1087,7 +1087,7 @@ theorem seExprNeq_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
             simp only [ffVarsOfFormula]
             exact Std.TreeSet.mem_union_of_left hmemF_eq
           refine ⟨Nat.le_succ _, ?_, ?_, ?_, varSetBelow_mono (Nat.le_succ _) hbelow,
-            fun v' hv' => Or.inl hv', ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+            fun v' hv' => Or.inl hv', ?_, ?_⟩
           · intro v' hv'
             simp only [simpleValVars, simpleValOwnVars, Option.map_none, Option.getD_none,
               Std.TreeSet.mem_union_iff] at hv'
@@ -1253,7 +1253,7 @@ theorem seExprNeq_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
                     (FFTerm.val 0) (FFTerm.val 1)))
                 fbool (macrosOf specs)
                 hf_eq_true hf_bool_true
-            · simp only [simpleValMatches, hffeval]
+            · simp only [simpleValMatches_noBits, hffeval]
               by_cases heqv : val1' = val2' <;> simp [heqv]
           · intro env assignment hmatch assignment' hagree heval_f
             have hmatch' : EnvMatches assignment' symEnv env :=
@@ -1287,7 +1287,7 @@ theorem seExprNeq_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
             · simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hval1', hval2',
                 evalNeq]
               by_cases heqv : val1' = val2' <;> simp [heqv]
-            · simp only [simpleValMatches, hffeq]
+            · simp only [simpleValMatches_noBits, hffeq]
 
 /-- `s1 < s2` when `s2` constant-folds: ties `outFFVar` to `evalLt`'s own `if`-form by expressing
     "`lhs < rhs`" as a single-sided `FFFormula.range` bound (`c.midpoint` as a permanent lower-bound
@@ -1295,13 +1295,13 @@ theorem seExprNeq_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
     where the condition is directly `FFFormula.false` (nothing is less than the minimum). Plus the
     same `bool_ffterm` boolean-tag conjunct as `seExprEq`. -/
 theorem seExprLtSignedConstantUpperBound_correct {c : ZKConfig} (gconf : GlobalConfig c)
-    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD)
     (e1 e2 : SimpleExpr c) :
-    TranslatesExprCorrectly gconf sconf specs ctx
+    TranslatesExprCorrectly gconf sconf specs
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.lt e1 e2))
       (fun symEnv => seExprLtSignedConstantUpperBound md gconf sconf symEnv specs e1 e2) := by
-  intro symEnv hbelow _hvalid espec hspec_eq
+  intro symEnv hbelow espec hspec_eq
   simp only [seExprLtSignedConstantUpperBound] at hspec_eq
   cases hres2 : tryEvalSimpleExprToFFValue symEnv e2 with
   | error msg => rw [hres2] at hspec_eq; simp at hspec_eq
@@ -1352,7 +1352,7 @@ theorem seExprLtSignedConstantUpperBound_correct {c : ZKConfig} (gconf : GlobalC
             simp only [ffVarsOfFormula]
             exact Std.TreeSet.mem_union_of_left hmemF_eq
           refine ⟨Nat.le_succ _, ?_, ?_, ?_, varSetBelow_mono (Nat.le_succ _) hbelow,
-            fun v' hv' => Or.inl hv', ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+            fun v' hv' => Or.inl hv', ?_, ?_⟩
           · intro v' hv'
             simp only [simpleValVars, simpleValOwnVars, Option.map_none, Option.getD_none,
               Std.TreeSet.mem_union_iff] at hv'
@@ -1520,7 +1520,7 @@ theorem seExprLtSignedConstantUpperBound_correct {c : ZKConfig} (gconf : GlobalC
                 (FFFormula.eq (FFTerm.var sconf.nextVarId)
                   (FFTerm.ite cond (FFTerm.val 1) (FFTerm.val 0)))
                 fbool (macrosOf specs) hf_eq_true hf_bool_true
-            · simp only [simpleValMatches, hffeval]
+            · simp only [simpleValMatches_noBits, hffeval]
           · intro env assignment hmatch assignment' hagree heval_f
             have hmatch' : EnvMatches assignment' symEnv env :=
               EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env hagree hmatch
@@ -1562,7 +1562,7 @@ theorem seExprLtSignedConstantUpperBound_correct {c : ZKConfig} (gconf : GlobalC
             refine ⟨if toSigned val1' < toSigned rhs then (1 : FF c) else 0, ?_, hmatch', ?_⟩
             · simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hval1', hval2',
                 evalLt]
-            · simp only [simpleValMatches, hffeq]
+            · simp only [simpleValMatches_noBits, hffeq]
 
 /-- Mirror of `seExprLtSignedConstantUpperBound_correct`, for `s1 < s2` when `s1` constant-folds:
     ties `outFFVar` to `evalLt`'s own `if`-form by expressing "`lhs < rhs`" as a single-sided
@@ -1570,13 +1570,13 @@ theorem seExprLtSignedConstantUpperBound_correct {c : ZKConfig} (gconf : GlobalC
     upper-bound no-op) -- except when `lhs` is itself the field's signed maximum, where the
     condition is directly `FFFormula.false` (nothing exceeds the maximum). -/
 theorem seExprLtSignedConstantLowerBound_correct {c : ZKConfig} (gconf : GlobalConfig c)
-    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD)
     (e1 e2 : SimpleExpr c) :
-    TranslatesExprCorrectly gconf sconf specs ctx
+    TranslatesExprCorrectly gconf sconf specs
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.lt e1 e2))
       (fun symEnv => seExprLtSignedConstantLowerBound md gconf sconf symEnv specs e1 e2) := by
-  intro symEnv hbelow _hvalid espec hspec_eq
+  intro symEnv hbelow espec hspec_eq
   simp only [seExprLtSignedConstantLowerBound] at hspec_eq
   cases hres1 : tryEvalSimpleExprToFFValue symEnv e1 with
   | error msg => rw [hres1] at hspec_eq; simp at hspec_eq
@@ -1627,7 +1627,7 @@ theorem seExprLtSignedConstantLowerBound_correct {c : ZKConfig} (gconf : GlobalC
             simp only [ffVarsOfFormula]
             exact Std.TreeSet.mem_union_of_left hmemF_eq
           refine ⟨Nat.le_succ _, ?_, ?_, ?_, varSetBelow_mono (Nat.le_succ _) hbelow,
-            fun v' hv' => Or.inl hv', ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+            fun v' hv' => Or.inl hv', ?_, ?_⟩
           · intro v' hv'
             simp only [simpleValVars, simpleValOwnVars, Option.map_none, Option.getD_none,
               Std.TreeSet.mem_union_iff] at hv'
@@ -1794,7 +1794,7 @@ theorem seExprLtSignedConstantLowerBound_correct {c : ZKConfig} (gconf : GlobalC
                 (FFFormula.eq (FFTerm.var sconf.nextVarId)
                   (FFTerm.ite cond (FFTerm.val 1) (FFTerm.val 0)))
                 fbool (macrosOf specs) hf_eq_true hf_bool_true
-            · simp only [simpleValMatches, hffeval]
+            · simp only [simpleValMatches_noBits, hffeval]
           · intro env assignment hmatch assignment' hagree heval_f
             have hmatch' : EnvMatches assignment' symEnv env :=
               EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env hagree hmatch
@@ -1835,7 +1835,7 @@ theorem seExprLtSignedConstantLowerBound_correct {c : ZKConfig} (gconf : GlobalC
             refine ⟨if toSigned lhs < toSigned val2' then (1 : FF c) else 0, ?_, hmatch', ?_⟩
             · simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hval1', hval2',
                 evalLt]
-            · simp only [simpleValMatches, hffeq]
+            · simp only [simpleValMatches_noBits, hffeq]
 
 /-- The general (neither operand constant) case: `s1 < s2` when neither side folds. `s1`/`s2`'s
     sign is tested via `FFFormula.range` (reusing the "no-op other bound" trick from the constant
@@ -1845,13 +1845,13 @@ theorem seExprLtSignedConstantLowerBound_correct {c : ZKConfig} (gconf : GlobalC
     `toSigned_sub_of_both_neg`), so its own sign decides the comparison. Plus the same
     `bool_ffterm` boolean-tag conjunct as `seExprEq`. -/
 theorem seExprLtSignedNonConstant_correct {c : ZKConfig} (gconf : GlobalConfig c)
-    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD)
     (e1 e2 : SimpleExpr c) :
-    TranslatesExprCorrectly gconf sconf specs ctx
+    TranslatesExprCorrectly gconf sconf specs
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.lt e1 e2))
       (fun symEnv => seExprLtSignedNonConstant md gconf sconf symEnv specs e1 e2) := by
-  intro symEnv hbelow _hvalid espec hspec_eq
+  intro symEnv hbelow espec hspec_eq
   simp only [seExprLtSignedNonConstant] at hspec_eq
   cases hres1 : resolveSimpleExpr symEnv e1 with
   | error msg => rw [hres1] at hspec_eq; simp at hspec_eq
@@ -1907,7 +1907,7 @@ theorem seExprLtSignedNonConstant_correct {c : ZKConfig} (gconf : GlobalConfig c
             simp only [ffVarsOfFormula]
             exact Std.TreeSet.mem_union_of_left hmemF_eq
           refine ⟨Nat.le_succ _, ?_, ?_, ?_, varSetBelow_mono (Nat.le_succ _) hbelow,
-            fun v' hv' => Or.inl hv', ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+            fun v' hv' => Or.inl hv', ?_, ?_⟩
           · intro v' hv'
             simp only [simpleValVars, simpleValOwnVars, Option.map_none, Option.getD_none,
               Std.TreeSet.mem_union_iff] at hv'
@@ -2180,7 +2180,7 @@ theorem seExprLtSignedNonConstant_correct {c : ZKConfig} (gconf : GlobalConfig c
             · exact evalFormula_and_intro gconf assignment'
                 (FFFormula.eq (FFTerm.var sconf.nextVarId) iteTerm) fbool (macrosOf specs)
                 hf_eq_true hf_bool_true
-            · simp only [simpleValMatches, hffeval]
+            · simp only [simpleValMatches_noBits, hffeval]
           · intro env assignment hmatch assignment' hagree heval_f
             have hmatch' : EnvMatches assignment' symEnv env :=
               EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env hagree hmatch
@@ -2336,26 +2336,26 @@ theorem seExprLtSignedNonConstant_correct {c : ZKConfig} (gconf : GlobalConfig c
             refine ⟨if toSigned val1' < toSigned val2' then (1 : FF c) else 0, ?_, hmatch', ?_⟩
             · simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hval1', hval2',
                 evalLt]
-            · simp only [simpleValMatches, hffeq]
+            · simp only [simpleValMatches_noBits, hffeq]
 
 /-- Combines the three `seExprLtSigned*` cases in dispatch order (constant-RHS, then
     constant-LHS, then neither) -- same "try X, else Y" pattern as `seExprPow_correct`, one level
     deeper. -/
 theorem seExprLtSigned_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
-    (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (e1 e2 : SimpleExpr c) :
-    TranslatesExprCorrectly gconf sconf specs ctx
+    (sconf : SymExecConfig c) (md : CmdMD) (e1 e2 : SimpleExpr c) :
+    TranslatesExprCorrectly gconf sconf specs
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.lt e1 e2))
       (fun symEnv => seExprLtSigned md gconf sconf symEnv specs e1 e2) := by
-  intro symEnv hbelow hvalid espec hspec_eq
+  intro symEnv hbelow espec hspec_eq
   simp only [seExprLtSigned] at hspec_eq
   cases hconst1 : seExprLtSignedConstantUpperBound md gconf sconf symEnv specs e1 e2 with
   | ok result =>
       rw [hconst1] at hspec_eq
       injection hspec_eq with hspec_eq
       subst hspec_eq
-      exact seExprLtSignedConstantUpperBound_correct gconf specs sconf ctx md e1 e2 symEnv hbelow
-        hvalid result hconst1
+      exact seExprLtSignedConstantUpperBound_correct gconf specs sconf md e1 e2 symEnv hbelow
+        result hconst1
   | error msg =>
       rw [hconst1] at hspec_eq
       cases hconst2 : seExprLtSignedConstantLowerBound md gconf sconf symEnv specs e1 e2 with
@@ -2363,12 +2363,12 @@ theorem seExprLtSigned_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : 
           rw [hconst2] at hspec_eq
           injection hspec_eq with hspec_eq
           subst hspec_eq
-          exact seExprLtSignedConstantLowerBound_correct gconf specs sconf ctx md e1 e2 symEnv
-            hbelow hvalid result hconst2
+          exact seExprLtSignedConstantLowerBound_correct gconf specs sconf md e1 e2 symEnv
+            hbelow result hconst2
       | error msg =>
           rw [hconst2] at hspec_eq
-          exact seExprLtSignedNonConstant_correct gconf specs sconf ctx md e1 e2 symEnv hbelow
-            hvalid espec hspec_eq
+          exact seExprLtSignedNonConstant_correct gconf specs sconf md e1 e2 symEnv hbelow
+            espec hspec_eq
 
 /-- `s1 > s2` and `s2 < s1` agree on every successful evaluation: both evaluate `e1`/`e2` against
     the same (pure, order-independent) `env`, and `evalGt v1 v2 = evalLt v2 v1` by definition of
@@ -2391,14 +2391,14 @@ theorem evalExpr_gt_ok_iff_lt_swap_ok {c : ZKConfig} (env : Env c) (e1 e2 : Simp
     `seExprLtSigned` with `e1`/`e2` swapped, and `s1 > s2` is semantically `s2 < s1`, so there is
     no need to re-run the `seExprLtSigned_correct` proof. -/
 theorem seExprGtSigned_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
-    (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (e1 e2 : SimpleExpr c) :
-    TranslatesExprCorrectly gconf sconf specs ctx
+    (sconf : SymExecConfig c) (md : CmdMD) (e1 e2 : SimpleExpr c) :
+    TranslatesExprCorrectly gconf sconf specs
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.gt e1 e2))
       (fun symEnv => seExprGtSigned md gconf sconf symEnv specs e1 e2) := by
-  have h := seExprLtSigned_correct gconf specs sconf ctx md e2 e1
+  have h := seExprLtSigned_correct gconf specs sconf md e2 e1
   exact Corellzk2smt.SymExec.Correctness.Lemmas.TranslatesExprCorrectly_of_concrete_iff
-    gconf sconf specs ctx _ _ _ (fun env val => evalExpr_gt_ok_iff_lt_swap_ok env e1 e2 val) h
+    gconf sconf specs _ _ _ (fun env val => evalExpr_gt_ok_iff_lt_swap_ok env e1 e2 val) h
 
 /-- `≤` and `>` are complementary under `toSigned`'s linear order (`Int`), regardless of argument
     order -- unlike the `Gt`/`Lt` relationship, no swap is involved here. This is the identity that
@@ -2474,12 +2474,12 @@ theorem evalExpr_gt_to_le {c : ZKConfig} (env : Env c) (e1 e2 : SimpleExpr c) (g
     proof in this file that wraps another already-proved `ExprSpec`, instead of directly resolving
     `SimpleExpr` operands or dispatching to a sibling. -/
 theorem seExprLeSigned_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
-    (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (e1 e2 : SimpleExpr c) :
-    TranslatesExprCorrectly gconf sconf specs ctx
+    (sconf : SymExecConfig c) (md : CmdMD) (e1 e2 : SimpleExpr c) :
+    TranslatesExprCorrectly gconf sconf specs
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.le e1 e2))
       (fun symEnv => seExprLeSigned md gconf sconf symEnv specs e1 e2) := by
-  intro symEnv hbelow hvalid espec hspec_eq
+  intro symEnv hbelow espec hspec_eq
   cases hgtSpec : seExprGtSigned md gconf sconf symEnv specs e1 e2 with
   | error msg => simp [seExprLeSigned, hgtSpec] at hspec_eq
   | ok gtSpec =>
@@ -2489,8 +2489,8 @@ theorem seExprLeSigned_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : 
       simp only [seExprLeSigned, hgtSpec, hbool] at hspec_eq
       injection hspec_eq with hspec_eq
       subst hspec_eq
-      obtain ⟨hgt1, hgt2, hgt3, hgt4, hgt5, hgt6, hgt7, hgtsound, hgtcomplete⟩ :=
-        seExprGtSigned_correct gconf specs sconf ctx md e1 e2 symEnv hbelow hvalid gtSpec hgtSpec
+      obtain ⟨hgt1, hgt2, hgt3, hgt4, hgt5, hgt6, hgtsound, hgtcomplete⟩ :=
+        seExprGtSigned_correct gconf specs sconf md e1 e2 symEnv hbelow gtSpec hgtSpec
       have hmemF_eq : Var.ffv gtSpec.nextVarId ∈
           ffVarsOfFormula (FFFormula.eq (FFTerm.var gtSpec.nextVarId)
             (FFTerm.sub (FFTerm.val 1) (simpleSymValToTerm gtSpec.result))) := by
@@ -2523,7 +2523,7 @@ theorem seExprLeSigned_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : 
         · simp only [exprSpecVars, bVarsOfFormula]
           exact Std.TreeSet.mem_union_of_right (Std.TreeSet.mem_union_of_left hb)
       refine ⟨le_trans hgt1 (Nat.le_succ _), ?_, ?_, ?_, varSetBelow_mono (Nat.le_succ _) hgt5,
-        hgt6, ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+        hgt6, ?_, ?_⟩
       · intro v' hv'
         simp only [simpleValVars, simpleValOwnVars, Option.map_none, Option.getD_none,
           Std.TreeSet.mem_union_iff] at hv'
@@ -2704,7 +2704,7 @@ theorem seExprLeSigned_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : 
               (FFFormula.eq (FFTerm.var gtSpec.nextVarId)
                 (FFTerm.sub (FFTerm.val 1) (simpleSymValToTerm gtSpec.result)))
               fbool (macrosOf specs) heqTrue hfboolTrue)
-        · simp only [simpleValMatches]
+        · simp only [simpleValMatches_noBits]
           rw [hval_eq]
           exact hffeval''
       · intro env assignment hmatch assignment' hagree hform
@@ -2730,7 +2730,7 @@ theorem seExprLeSigned_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : 
           simp [evalFormula, evalTerm, hevalTermResult] at heq_true
           exact heq_true
         refine ⟨1 - gtVal, evalExpr_gt_to_le env e1 e2 gtVal hgtval_eq, hmatch_out, ?_⟩
-        simp only [simpleValMatches]
+        simp only [simpleValMatches_noBits]
         exact hffeq
 
 /-- `≥` and `≤` are complementary the same way `>`/`<` are, with the arguments swapped -- mirrors
@@ -2749,13 +2749,13 @@ theorem evalExpr_ge_ok_iff_le_swap_ok {c : ZKConfig} (env : Env c) (e1 e2 : Simp
     `TranslatesExprCorrectly_of_concrete_iff` -- mirrors `seExprGtSigned_correct` exactly, one
     level up (`Ge` from `Le`, instead of `Gt` from `Lt`). -/
 theorem seExprGeSigned_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
-    (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (e1 e2 : SimpleExpr c) :
-    TranslatesExprCorrectly gconf sconf specs ctx
+    (sconf : SymExecConfig c) (md : CmdMD) (e1 e2 : SimpleExpr c) :
+    TranslatesExprCorrectly gconf sconf specs
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.ge e1 e2))
       (fun symEnv => seExprGeSigned md gconf sconf symEnv specs e1 e2) := by
-  have h := seExprLeSigned_correct gconf specs sconf ctx md e2 e1
+  have h := seExprLeSigned_correct gconf specs sconf md e2 e1
   exact Corellzk2smt.SymExec.Correctness.Lemmas.TranslatesExprCorrectly_of_concrete_iff
-    gconf sconf specs ctx _ _ _ (fun env val => evalExpr_ge_ok_iff_le_swap_ok env e1 e2 val) h
+    gconf sconf specs _ _ _ (fun env val => evalExpr_ge_ok_iff_le_swap_ok env e1 e2 val) h
 
 end Corellzk2smt.SymExec.Correctness.BoolExprCorrectness
