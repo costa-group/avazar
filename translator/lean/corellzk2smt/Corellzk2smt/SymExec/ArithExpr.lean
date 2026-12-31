@@ -182,6 +182,42 @@ def seExprPow {c : ZKConfig}
     | Except.error _ =>
         seExprPowWithNonConstantExponent md gconf sconf symEnv specs s1 s2
 
+/-- Whether the original integer of a literal is the canonical representative (in `[0,p-1]`) of its
+    field value; variables trivially qualify. The `.uidiv`/`.uimod` gadgets below only see field
+    values, so they agree with the integer semantics of `evalUidiv`/`evalUimod` only for such
+    operands -- e.g., they would treat the divisor `-3` as `p-3` (negative divisors are handled
+    separately, see `negateNegativeLiteral`). -/
+def isCanonicalLiteral {c : ZKConfig} (s : SimpleExpr c) : Bool :=
+  match s with
+  | .var _ => true
+  | .val v orig_val => orig_val == (v.val : Int)
+
+/-- Whether a literal's original integer has absolute value `p` or more. Dividing any field value
+    `x` (which is in `[0,p-1]`) by such a literal gives quotient `0` and remainder `x`. -/
+def isLargeLiteral {c : ZKConfig} (s : SimpleExpr c) : Bool :=
+  match s with
+  | .var _ => false
+  | .val _ orig_val => c.p ≤ orig_val.natAbs
+
+/-- For a negative literal `-n`, the positive literal `n`; `none` for anything else. Used to reduce
+    `.uidiv`/`.uimod` by `-n` to the same operation by `n`, since on integers `a / -n = -(a / n)`
+    and `a % -n = a % n`. -/
+def negateNegativeLiteral {c : ZKConfig} (s : SimpleExpr c) : Option (SimpleExpr c) :=
+  match s with
+  | .var _ => none
+  | .val _ orig_val =>
+      if orig_val < 0 then some (.val ((-orig_val : Int) : FF c) (-orig_val)) else none
+
+/-- Negate the result of an already-translated expression: one more variable, equal to minus the
+    original result. -/
+def negateExprSpec {c : ZKConfig} (spec : ExprSpec c) : ExprSpec c :=
+  let outFFVar : FFVar := spec.nextVarId
+  { outSymEnv := spec.outSymEnv,
+    f := FFFormula.and spec.f
+      (FFFormula.eq (FFTerm.var outFFVar) (FFTerm.neg (simpleSymValToTerm spec.result))),
+    nextVarId := spec.nextVarId + 1,
+    result := SimpleSymVal.ffvar ⟨outFFVar, none⟩ }
+
 /-- The constraint gadget shared by `.uidiv`/`.uimod` with a constant, positive divisor `B`
     (`2 ≤ B.val < midpoint`): mints fresh `Q`/`R`, and asserts the division identity plus range
     bounds on `Q` that depend on which half of the field the dividend `A` falls in --
@@ -284,6 +320,26 @@ def seExprUIDivWithNonConstantDivisor {c : ZKConfig}
     : Except String (ExprSpec c) :=
     Except.error "Integer division with non-constant divisor is not implemented yet"
 
+/- `.uidiv` for operands whose integer value is their field value (see `isCanonicalLiteral`) -/
+def seExprUIDivCanonical {c : ZKConfig}
+    (md : CmdMD)
+    (gconf : GlobalConfig c)
+    (sconf : SymExecConfig c)
+    (symEnv : SymEnv c)
+    (specs : List (FuncSpec c))
+    (e1 e2 : SimpleExpr c)
+  : Except String (ExprSpec c) :=
+    if isCanonicalLiteral e1 && isCanonicalLiteral e2 then
+      match seExprUIDivWithConstantDivisor md gconf sconf symEnv specs e1 e2 with
+      | Except.ok result => Except.ok result
+      | Except.error _ =>
+          seExprUIDivWithNonConstantDivisor md gconf sconf symEnv specs e1 e2
+    else
+      Except.error "Error: .uidiv with a literal dividend outside [0,p-1] is only supported with \
+        a nonzero constant divisor."
+
+/- `.uidiv`: a negative literal divisor `-n` is translated as `-(e1 / n)`, and a divisor
+   of absolute value `p` or more always gives `0` -/
 def seExprUIDiv {c : ZKConfig}
     (md : CmdMD)
     (gconf : GlobalConfig c)
@@ -292,10 +348,23 @@ def seExprUIDiv {c : ZKConfig}
     (specs : List (FuncSpec c))
     (e1 e2 : SimpleExpr c)
   : Except String (ExprSpec c) :=
-    match seExprUIDivWithConstantDivisor md gconf sconf symEnv specs e1 e2 with
-    | Except.ok result => Except.ok result
-    | Except.error _ =>
-        seExprUIDivWithNonConstantDivisor md gconf sconf symEnv specs e1 e2
+    if isCanonicalLiteral e1 && isLargeLiteral e2 then
+      match resolveSimpleExpr symEnv e1 with
+      | Except.error msg => Except.error msg
+      | Except.ok _ =>
+          Except.ok {
+              outSymEnv := symEnv,
+              f := FFFormula.true,
+              nextVarId := sconf.nextVarId,
+              result := SimpleSymVal.const 0
+          }
+    else
+      match negateNegativeLiteral e2 with
+      | some e2' =>
+          match seExprUIDivCanonical md gconf sconf symEnv specs e1 e2' with
+          | Except.error msg => Except.error msg
+          | Except.ok spec => Except.ok (negateExprSpec spec)
+      | none => seExprUIDivCanonical md gconf sconf symEnv specs e1 e2
 
 /-- `.uimod`'s constant-divisor path: shares `uiDivModGadget`/`uiDivModGadgetLargeDivisor` with
     `.uidiv` (same fresh `Q`/`R`, same tie-back equation, same range bounds), but reports `R` as
@@ -361,6 +430,26 @@ def seExprUIModWithNonConstantDivisor {c : ZKConfig}
     : Except String (ExprSpec c) :=
     Except.error "Integer modulo with non-constant divisor is not implemented yet"
 
+/- `.uimod` for operands whose integer value is their field value (see `isCanonicalLiteral`) -/
+def seExprUIModCanonical {c : ZKConfig}
+    (md : CmdMD)
+    (gconf : GlobalConfig c)
+    (sconf : SymExecConfig c)
+    (symEnv : SymEnv c)
+    (specs : List (FuncSpec c))
+    (e1 e2 : SimpleExpr c)
+  : Except String (ExprSpec c) :=
+    if isCanonicalLiteral e1 && isCanonicalLiteral e2 then
+      match seExprUIModWithConstantDivisor md gconf sconf symEnv specs e1 e2 with
+      | Except.ok result => Except.ok result
+      | Except.error _ =>
+          seExprUIModWithNonConstantDivisor md gconf sconf symEnv specs e1 e2
+    else
+      Except.error "Error: .uimod with a literal dividend outside [0,p-1] is only supported with \
+        a nonzero constant divisor."
+
+/- `.uimod`: a negative literal divisor `-n` is translated as `e1 % n`, and a divisor of
+   absolute value `p` or more always gives `e1` itself -/
 def seExprUIMod {c : ZKConfig}
     (md : CmdMD)
     (gconf : GlobalConfig c)
@@ -369,10 +458,20 @@ def seExprUIMod {c : ZKConfig}
     (specs : List (FuncSpec c))
     (e1 e2 : SimpleExpr c)
   : Except String (ExprSpec c) :=
-    match seExprUIModWithConstantDivisor md gconf sconf symEnv specs e1 e2 with
-    | Except.ok result => Except.ok result
-    | Except.error _ =>
-        seExprUIModWithNonConstantDivisor md gconf sconf symEnv specs e1 e2
+    if isCanonicalLiteral e1 && isLargeLiteral e2 then
+      match resolveSimpleExpr symEnv e1 with
+      | Except.error msg => Except.error msg
+      | Except.ok v =>
+          Except.ok {
+              outSymEnv := symEnv,
+              f := FFFormula.true,
+              nextVarId := sconf.nextVarId,
+              result := v
+          }
+    else
+      match negateNegativeLiteral e2 with
+      | some e2' => seExprUIModCanonical md gconf sconf symEnv specs e1 e2'
+      | none => seExprUIModCanonical md gconf sconf symEnv specs e1 e2
 
 def seExprNeg {c : ZKConfig}
     (_md : CmdMD)

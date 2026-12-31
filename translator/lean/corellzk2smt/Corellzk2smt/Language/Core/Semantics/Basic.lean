@@ -89,7 +89,16 @@ def evalSimpleExprToFFValue {c : ZKConfig}
     | Except.ok (Value.scalar v) => Except.ok v
     | Except.ok (Value.array _) => Except.error s!"Variable '{id}' is an array, expected scalar"
     | Except.error err => Except.error err
-  | .val v => Except.ok v
+  | .val v _ => Except.ok v
+
+/- The integer denoted by a simple expression `s` whose field value is `v`: for a literal it is
+   the original integer (which might be negative, or larger than the prime), and for a variable
+   it is the canonical representative of `v` in `[0,p-1]`.
+-/
+def simpleExprToInt {c : ZKConfig} (s : SimpleExpr c) (v : FF c) : Int :=
+  match s with
+  | .var _ => v.val
+  | .val _ orig_val => orig_val
 
 /- A function for evaluating constant simple expressions -/
 def evalConstSimpleExpr {c : ZKConfig}
@@ -107,7 +116,7 @@ def evalSimpleExprToValue {c : ZKConfig}
   : Except String (Value c) :=
   match s with
   | .var id => getVar env id
-  | .val v => Except.ok (Value.scalar v)
+  | .val v _ => Except.ok (Value.scalar v)
 
 def evalSimpleExprsToValue {c : ZKConfig}
   (env : Env c)
@@ -195,19 +204,15 @@ def evalDiv {c : ZKConfig} (v1 v2 : FF c) : Except String (FF c) :=
 def evalPow {c : ZKConfig} (v1 v2 : FF c) : FF c :=
   v1 ^ v2.val
 
-def evalUidiv {c : ZKConfig} (v1 v2 : FF c) : Except String (FF c) :=
+/- `uidiv`/`uimod` are integer operations: they take the operands as integers (see
+   `simpleExprToInt`) and only convert the result to a field value -/
+def evalUidiv {c : ZKConfig} (v1 v2 : Int) : Except String (FF c) :=
   if v2 = 0 then Except.error "Division by zero"
-  else
-    let base := v1.val
-    let divisor := v2.val
-    Except.ok ((base / divisor : Nat) : FF c)
+  else Except.ok ((v1 / v2 : Int) : FF c)
 
-def evalUimod {c : ZKConfig} (v1 v2 : FF c) : Except String (FF c) :=
+def evalUimod {c : ZKConfig} (v1 v2 : Int) : Except String (FF c) :=
   if v2 = 0 then Except.error "Division by zero"
-  else
-    let base := v1.val
-    let divisor := v2.val
-    Except.ok ((base % divisor : Nat) : FF c)
+  else Except.ok ((v1 % v2 : Int) : FF c)
 
 /- Bitwise -/
 def evalShl {c : ZKConfig} (v1 v2 : FF c) : FF c :=
@@ -312,8 +317,8 @@ def evalExpr {c : ZKConfig}
           | .mul => Except.ok (evalMul val1 val2)
           | .div => evalDiv val1 val2
           | .pow => Except.ok (evalPow val1 val2)
-          | .uimod => evalUimod val1 val2
-          | .uidiv => evalUidiv val1 val2
+          | .uimod => evalUimod (simpleExprToInt s1 val1) (simpleExprToInt s2 val2)
+          | .uidiv => evalUidiv (simpleExprToInt s1 val1) (simpleExprToInt s2 val2)
           | .shl => Except.ok (evalShl val1 val2)
           | .shr => Except.ok (evalShr val1 val2)
           | .and => Except.ok (evalAnd val1 val2)

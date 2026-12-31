@@ -47,11 +47,11 @@ def evalExpr {c : ZKConfig}
         | Except.error msg => Except.error msg
       | .pow => Except.ok (SimpleSymVal.const (evalPow v1 v2))
       | .uimod =>
-        match evalUimod v1 v2 with
+        match evalUimod (c := c) (simpleExprToInt op1 v1) (simpleExprToInt op2 v2) with
         | Except.ok r => Except.ok (SimpleSymVal.const r)
         | Except.error msg => Except.error msg
       | .uidiv =>
-        match evalUidiv v1 v2 with
+        match evalUidiv (c := c) (simpleExprToInt op1 v1) (simpleExprToInt op2 v2) with
         | Except.ok r => Except.ok (SimpleSymVal.const r)
         | Except.error msg => Except.error msg
       | .shl => Except.ok (SimpleSymVal.const (evalShl v1 v2))

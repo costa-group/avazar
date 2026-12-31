@@ -253,7 +253,7 @@ theorem resolveSimpleExprToSymValue_of_resolveSimpleExpr {c : ZKConfig} (symEnv 
     (s : SimpleExpr c) (sv : SimpleSymVal c) (h : resolveSimpleExpr symEnv s = Except.ok sv) :
     resolveSimpleExprToSymValue symEnv s = Except.ok (SymValue.simple sv) := by
   cases s with
-  | val v =>
+  | val v _ =>
       simp only [resolveSimpleExpr] at h
       injection h with h
       simp only [resolveSimpleExprToSymValue, ← h]
@@ -964,7 +964,7 @@ theorem resolveSimpleExpr_vars_subset {c : ZKConfig} (symEnv : SymEnv c) (s : Si
     (sv : SimpleSymVal c) (h : resolveSimpleExpr symEnv s = Except.ok sv) :
     simpleValVars sv ⊆ symEnvVars symEnv := by
   cases s with
-  | val v =>
+  | val v _ =>
       simp only [resolveSimpleExpr] at h
       injection h with h
       rw [← h]
@@ -1010,7 +1010,7 @@ theorem evalSimpleExprToValue_of_evalSimpleExprToFFValue {c : ZKConfig} (env : E
     (s : SimpleExpr c) (v : FF c) (h : evalSimpleExprToFFValue env s = Except.ok v) :
     evalSimpleExprToValue env s = Except.ok (Value.scalar v) := by
   cases s with
-  | val v' =>
+  | val v' _ =>
       simp only [evalSimpleExprToFFValue] at h
       injection h with h
       simp only [evalSimpleExprToValue, h]
@@ -1386,7 +1386,7 @@ theorem resolveSimpleExprToSymValue_defined_of_evalSimpleExprToValue {c : ZKConf
     (heval : evalSimpleExprToValue env s = Except.ok v) :
     ∃ sv, resolveSimpleExprToSymValue symEnv s = Except.ok sv := by
   cases s with
-  | val v' => exact ⟨SymValue.simple (.const v'), rfl⟩
+  | val v' _ => exact ⟨SymValue.simple (.const v'), rfl⟩
   | var id =>
       simp only [evalSimpleExprToValue] at heval
       have hcontains : env.contains id :=
@@ -1403,7 +1403,7 @@ theorem resolveSimpleExprToSymValue_vars_subset {c : ZKConfig} (symEnv : SymEnv 
     (s : SimpleExpr c) (sv : SymValue c) (h : resolveSimpleExprToSymValue symEnv s = Except.ok sv) :
     symValVars sv ⊆ symEnvVars symEnv := by
   cases s with
-  | val v =>
+  | val v _ =>
       simp only [resolveSimpleExprToSymValue] at h
       injection h with h
       simp only [← h, symValVars, simpleValVars]
@@ -1429,7 +1429,7 @@ theorem resolveSimpleExprToSymValue_correct {c : ZKConfig}
     (heval : resolveSimpleExprToSymValue symEnv s = Except.ok sv) :
     ∃ v, evalSimpleExprToValue env s = Except.ok v ∧ symValMatches assignment sv v := by
   cases s with
-  | val v' =>
+  | val v' _ =>
       simp only [resolveSimpleExprToSymValue] at heval
       injection heval with hv
       exact ⟨Value.scalar v', rfl, by simp [← hv, symValMatches, simpleValMatches]⟩

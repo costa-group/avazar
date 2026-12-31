@@ -602,7 +602,7 @@ theorem tryEvalSimpleExprToFFValue_correct {c : ZKConfig}
     (heval : tryEvalSimpleExprToFFValue symEnv s = Except.ok v) :
     evalSimpleExprToFFValue env s = Except.ok v := by
   cases s with
-  | val v' =>
+  | val v' _ =>
       simp only [tryEvalSimpleExprToFFValue] at heval
       simp only [evalSimpleExprToFFValue, heval]
   | var id =>
@@ -670,7 +670,7 @@ theorem resolveSimpleExpr_correct {c : ZKConfig}
     (heval : resolveSimpleExpr symEnv s = Except.ok sv) :
     ∃ v, evalSimpleExprToFFValue env s = Except.ok v ∧ simpleValMatches assignment sv v := by
   cases s with
-  | val v' =>
+  | val v' _ =>
       simp only [resolveSimpleExpr] at heval
       injection heval with hv
       refine ⟨v', ?_, ?_⟩
@@ -2974,7 +2974,7 @@ theorem resolveSimpleExpr_vars_subset {c : ZKConfig} (symEnv : SymEnv c) (s : Si
     (sv : SimpleSymVal c) (heq : resolveSimpleExpr symEnv s = Except.ok sv) :
     simpleValVars sv ⊆ symEnvVars symEnv := by
   cases s with
-  | val v' =>
+  | val v' _ =>
       simp only [resolveSimpleExpr] at heq
       injection heq with hsv
       intro v hv
@@ -4976,7 +4976,7 @@ theorem resolveSimpleExpr_defined_of_evalSimpleExprToFFValue {c : ZKConfig}
     (heval : evalSimpleExprToFFValue env s = Except.ok v) :
     ∃ sv, resolveSimpleExpr symEnv s = Except.ok sv := by
   cases s with
-  | val v' => exact ⟨.const v', rfl⟩
+  | val v' _ => exact ⟨.const v', rfl⟩
   | var id =>
       simp only [evalSimpleExprToFFValue] at heval
       cases hg : Corellzk2smt.Language.Core.Semantics.Basic.getVar env id with

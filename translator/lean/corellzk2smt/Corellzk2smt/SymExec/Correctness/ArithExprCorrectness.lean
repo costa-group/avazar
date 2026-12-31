@@ -1584,12 +1584,45 @@ theorem QBR_val_eq_of_no_wrap {c : ZKConfig} (Q B R A : FF c) (heq : A = Q * B +
     rw [Nat.mod_eq_of_lt hge] at hmodeq
     omega
 
+/-- For a canonical operand, the integer `.uidiv`/`.uimod` work on is just its field value's own
+    representative -- what lets the gadget proofs below reason about `.val` only. -/
+theorem simpleExprToInt_of_canonical {c : ZKConfig} {s : SimpleExpr c}
+    (hc : isCanonicalLiteral s = true) {env : Env c} {v : FF c}
+    (heval : evalSimpleExprToFFValue env s = Except.ok v) :
+    simpleExprToInt s v = (v.val : Int) := by
+  cases s with
+  | var id => rfl
+  | val x n =>
+      simp only [evalSimpleExprToFFValue] at heval
+      injection heval with heval
+      subst heval
+      exact eq_of_beq hc
+
+/-- `evalUidiv` on two canonical representatives is plain `Nat` `/` on them. -/
+theorem evalUidiv_val {c : ZKConfig} (v1 v2 : FF c) :
+    evalUidiv (c := c) (v1.val : Int) (v2.val : Int) =
+      if v2 = 0 then Except.error "Division by zero"
+      else Except.ok ((v1.val / v2.val : Nat) : FF c) := by
+  have hiff : ((v2.val : Int) = 0) ↔ v2 = 0 := by
+    rw [Int.natCast_eq_zero, ZMod.val_eq_zero]
+  simp only [evalUidiv, hiff, ← Int.natCast_div, Int.cast_natCast]
+
+/-- `evalUimod` on two canonical representatives is plain `Nat` `%` on them. -/
+theorem evalUimod_val {c : ZKConfig} (v1 v2 : FF c) :
+    evalUimod (c := c) (v1.val : Int) (v2.val : Int) =
+      if v2 = 0 then Except.error "Division by zero"
+      else Except.ok ((v1.val % v2.val : Nat) : FF c) := by
+  have hiff : ((v2.val : Int) = 0) ↔ v2 = 0 := by
+    rw [Int.natCast_eq_zero, ZMod.val_eq_zero]
+  simp only [evalUimod, hiff, ← Int.natCast_mod, Int.cast_natCast]
+
 /-- `seExprUIDivWithConstantDivisor`'s `B.val = 1` case: division by one is the
     identity, for *any* dividend -- no fresh variable, no formula content, structurally identical
     to `seExprId_correct`. -/
 theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalConfig c)
     (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD)
-    (e1 e2 : SimpleExpr c) :
+    (e1 e2 : SimpleExpr c)
+    (hc1 : isCanonicalLiteral e1 = true) (hc2 : isCanonicalLiteral e2 = true) :
     TranslatesExprCorrectly gconf sconf specs ctx
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.uidiv e1 e2))
@@ -1629,8 +1662,11 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
               resolveSimpleExpr_correct symEnv e1 env assignment v hmatch hres1
             have hB' := tryEvalSimpleExprToFFValue_correct symEnv e2 env assignment B hmatch hB
             have hround : ((val'.val : Nat) : FF c) = val' := ZMod.natCast_rightInverse val'
-            simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hval', hB',
-              evalUidiv, if_neg hBne0, hB1, Nat.div_one, hround] at hval
+            simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hval',  hB',
+              simpleExprToInt_of_canonical hc1 hval',
+              simpleExprToInt_of_canonical hc2 hB',
+              evalUidiv_val, if_neg hBne0] at hval
+            simp only [hB1, Nat.div_one, hround] at hval
             injection hval with hval
             subst hval
             exact ⟨assignment, (fun n _ => rfl), (fun n _ => rfl), (fun n _ => rfl),
@@ -1643,8 +1679,11 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
             refine ⟨val, ?_, EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env
               hagree hmatch, simpleValMatches_agreesOnFF_preserves assignment assignment' v val
                 (symEnvVars symEnv) hsub1 hagree hm⟩
-            simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hval, hB',
-              evalUidiv, if_neg hBne0, hB1, Nat.div_one, hround]
+            simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hval,  hB',
+              simpleExprToInt_of_canonical hc1 hval,
+              simpleExprToInt_of_canonical hc2 hB',
+              evalUidiv_val, if_neg hBne0]
+            simp only [hB1, Nat.div_one, hround]
     · rw [if_neg hB1] at hspec_eq
       by_cases hBrange : 1 < B.val ∧ B.val < c.midpoint
       · have hcond : (B.val > 1 && B.val < c.midpoint) = true := by
@@ -1857,8 +1896,10 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
               obtain ⟨Aval, hAval, hmA⟩ :=
                 resolveSimpleExpr_correct symEnv e1 env assignment A hmatch hres1
               have hB' := tryEvalSimpleExprToFFValue_correct symEnv e2 env assignment B hmatch hB
-              simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hAval, hB',
-                evalUidiv, if_neg hBne0] at hval
+              simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hAval,  hB',
+                simpleExprToInt_of_canonical hc1 hAval,
+                simpleExprToInt_of_canonical hc2 hB',
+                evalUidiv_val, if_neg hBne0] at hval
               injection hval with hval
               set assignment' : Assignment c :=
                 { assignment with
@@ -2152,7 +2193,7 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                         exact hround.symm
                       refine ⟨Qfield, ?_, hmatch', ?_⟩
                       · simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hAval,
-                          hB', evalUidiv, if_neg hBne0]
+                          hB', simpleExprToInt_of_canonical hc1 hAval, simpleExprToInt_of_canonical hc2 hB', evalUidiv_val, if_neg hBne0]
                         rw [hQfield_eq]
                       · simp only [simpleValMatches]
                         exact hQfield_def.symm
@@ -2232,7 +2273,7 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                         exact hround.symm
                       refine ⟨Qfield, ?_, hmatch', ?_⟩
                       · simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hAval,
-                          hB', evalUidiv, if_neg hBne0]
+                          hB', simpleExprToInt_of_canonical hc1 hAval, simpleExprToInt_of_canonical hc2 hB', evalUidiv_val, if_neg hBne0]
                         rw [hQfield_eq]
                       · simp only [simpleValMatches]
                         exact hQfield_def.symm
@@ -2377,8 +2418,10 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                 obtain ⟨Aval, hAval, hmA⟩ :=
                   resolveSimpleExpr_correct symEnv e1 env assignment A hmatch hres1
                 have hB' := tryEvalSimpleExprToFFValue_correct symEnv e2 env assignment B hmatch hB
-                simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hAval, hB',
-                  evalUidiv, if_neg hBne0] at hval
+                simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hAval,  hB',
+                  simpleExprToInt_of_canonical hc1 hAval,
+                  simpleExprToInt_of_canonical hc2 hB',
+                  evalUidiv_val, if_neg hBne0] at hval
                 injection hval with hval
                 have hAterm_eval0 : evalTerm gconf assignment (simpleSymValToTerm A)
                     (specs.map (·.f)) = Except.ok Aval :=
@@ -2570,7 +2613,7 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                             (by simp only [evalTerm, hAterm_eval])).mp heqR
                         refine ⟨Qfield, ?_, hmatch', ?_⟩
                         · simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hAval,
-                            hB', evalUidiv, if_neg hBne0]
+                            hB', simpleExprToInt_of_canonical hc1 hAval, simpleExprToInt_of_canonical hc2 hB', evalUidiv_val, if_neg hBne0]
                           have hAge : B.val ≤ Aval.val := hAB_iff.mp rfl
                           have : Aval.val / B.val = 1 := by
                             have hAlt2B : Aval.val < 2 * B.val := by
@@ -2606,7 +2649,7 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                             (by simp only [evalTerm, hRfield_def]) hAterm_eval).mp heqR
                         refine ⟨Qfield, ?_, hmatch', ?_⟩
                         · simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hAval,
-                            hB', evalUidiv, if_neg hBne0]
+                            hB', simpleExprToInt_of_canonical hc1 hAval, simpleExprToInt_of_canonical hc2 hB', evalUidiv_val, if_neg hBne0]
                           have hAlt : Aval.val < B.val := by
                             by_contra hcon
                             push_neg at hcon
@@ -2619,20 +2662,25 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
           rw [if_neg hBge] at hspec_eq
           simp at hspec_eq
 
-theorem seExprUIDiv_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
+theorem seExprUIDivCanonical_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
     (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (e1 e2 : SimpleExpr c) :
     TranslatesExprCorrectly gconf sconf specs ctx
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.uidiv e1 e2))
-      (fun symEnv => seExprUIDiv md gconf sconf symEnv specs e1 e2) := by
+      (fun symEnv => seExprUIDivCanonical md gconf sconf symEnv specs e1 e2) := by
   intro symEnv hbelow hvalid espec hspec_eq
-  simp only [seExprUIDiv] at hspec_eq
+  simp only [seExprUIDivCanonical] at hspec_eq
+  by_cases hcan : (isCanonicalLiteral e1 && isCanonicalLiteral e2) = true
+  swap
+  · rw [if_neg hcan] at hspec_eq; simp at hspec_eq
+  rw [if_pos hcan] at hspec_eq
+  obtain ⟨hc1, hc2⟩ := Bool.and_eq_true_iff.mp hcan
   cases hconst : seExprUIDivWithConstantDivisor md gconf sconf symEnv specs e1 e2 with
   | ok result =>
       rw [hconst] at hspec_eq
       injection hspec_eq with hspec_eq
       subst hspec_eq
-      exact seExprUIDivWithConstantDivisor_correct gconf specs sconf ctx md e1 e2 symEnv
+      exact seExprUIDivWithConstantDivisor_correct gconf specs sconf ctx md e1 e2 hc1 hc2 symEnv
         hbelow hvalid result hconst
   | error msg =>
       rw [hconst] at hspec_eq
@@ -2643,7 +2691,8 @@ theorem seExprUIDiv_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : Lis
     value is discarded; no fresh variable, no real formula content. -/
 theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalConfig c)
     (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD)
-    (e1 e2 : SimpleExpr c) :
+    (e1 e2 : SimpleExpr c)
+    (hc1 : isCanonicalLiteral e1 = true) (hc2 : isCanonicalLiteral e2 = true) :
     TranslatesExprCorrectly gconf sconf specs ctx
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.uimod e1 e2))
@@ -2683,8 +2732,11 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
             obtain ⟨val', hval', _hm⟩ :=
               resolveSimpleExpr_correct symEnv e1 env assignment v hmatch hres1
             have hB' := tryEvalSimpleExprToFFValue_correct symEnv e2 env assignment B hmatch hB
-            simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hval', hB',
-              evalUimod, if_neg hBne0, hB1, Nat.mod_one] at hval
+            simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hval',  hB',
+              simpleExprToInt_of_canonical hc1 hval',
+              simpleExprToInt_of_canonical hc2 hB',
+              evalUimod_val, if_neg hBne0] at hval
+            simp only [hB1, Nat.mod_one] at hval
             injection hval with hval
             subst hval
             exact ⟨assignment, (fun n _ => rfl), (fun n _ => rfl), (fun n _ => rfl),
@@ -2696,8 +2748,11 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
             obtain ⟨val, hval, _hm⟩ :=
               resolveSimpleExpr_correct symEnv e1 env assignment v hmatch hres1
             have hB' := tryEvalSimpleExprToFFValue_correct symEnv e2 env assignment B hmatch hB
-            simp [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hval, hB',
-              evalUimod, if_neg hBne0, hB1, Nat.mod_one]
+            simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hval,  hB',
+              simpleExprToInt_of_canonical hc1 hval,
+              simpleExprToInt_of_canonical hc2 hB',
+              evalUimod_val, if_neg hBne0]
+            simp only [hB1, Nat.mod_one, Nat.cast_zero]
     · rw [if_neg hB1] at hspec_eq
       by_cases hBrange : 1 < B.val ∧ B.val < c.midpoint
       · have hcond : (B.val > 1 && B.val < c.midpoint) = true := by
@@ -2910,8 +2965,10 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
               obtain ⟨Aval, hAval, hmA⟩ :=
                 resolveSimpleExpr_correct symEnv e1 env assignment A hmatch hres1
               have hB' := tryEvalSimpleExprToFFValue_correct symEnv e2 env assignment B hmatch hB
-              simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hAval, hB',
-                evalUimod, if_neg hBne0] at hval
+              simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hAval,  hB',
+                simpleExprToInt_of_canonical hc1 hAval,
+                simpleExprToInt_of_canonical hc2 hB',
+                evalUimod_val, if_neg hBne0] at hval
               injection hval with hval
               set assignment' : Assignment c :=
                 { assignment with
@@ -3205,7 +3262,7 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                         exact hround.symm
                       refine ⟨Rfield, ?_, hmatch', ?_⟩
                       · simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hAval,
-                          hB', evalUimod, if_neg hBne0]
+                          hB', simpleExprToInt_of_canonical hc1 hAval, simpleExprToInt_of_canonical hc2 hB', evalUimod_val, if_neg hBne0]
                         rw [hRfield_eq]
                       · simp only [simpleValMatches]
                         exact hRfield_def.symm
@@ -3285,7 +3342,7 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                         exact hround.symm
                       refine ⟨Rfield, ?_, hmatch', ?_⟩
                       · simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hAval,
-                          hB', evalUimod, if_neg hBne0]
+                          hB', simpleExprToInt_of_canonical hc1 hAval, simpleExprToInt_of_canonical hc2 hB', evalUimod_val, if_neg hBne0]
                         rw [hRfield_eq]
                       · simp only [simpleValMatches]
                         exact hRfield_def.symm
@@ -3430,8 +3487,10 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                 obtain ⟨Aval, hAval, hmA⟩ :=
                   resolveSimpleExpr_correct symEnv e1 env assignment A hmatch hres1
                 have hB' := tryEvalSimpleExprToFFValue_correct symEnv e2 env assignment B hmatch hB
-                simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hAval, hB',
-                  evalUimod, if_neg hBne0] at hval
+                simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hAval,  hB',
+                  simpleExprToInt_of_canonical hc1 hAval,
+                  simpleExprToInt_of_canonical hc2 hB',
+                  evalUimod_val, if_neg hBne0] at hval
                 injection hval with hval
                 have hAterm_eval0 : evalTerm gconf assignment (simpleSymValToTerm A)
                     (specs.map (·.f)) = Except.ok Aval :=
@@ -3624,7 +3683,7 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                             (by simp only [evalTerm, hAterm_eval])).mp heqR
                         refine ⟨Rfield, ?_, hmatch', ?_⟩
                         · simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hAval,
-                            hB', evalUimod, if_neg hBne0]
+                            hB', simpleExprToInt_of_canonical hc1 hAval, simpleExprToInt_of_canonical hc2 hB', evalUimod_val, if_neg hBne0]
                           have hAge : B.val ≤ Aval.val := hAB_iff.mp rfl
                           have hAmod : Aval.val % B.val = Aval.val - B.val := by
                             have hAlt2B : Aval.val < 2 * B.val := by
@@ -3661,7 +3720,7 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                             (by simp only [evalTerm, hRfield_def]) hAterm_eval).mp heqR
                         refine ⟨Rfield, ?_, hmatch', ?_⟩
                         · simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hAval,
-                            hB', evalUimod, if_neg hBne0]
+                            hB', simpleExprToInt_of_canonical hc1 hAval, simpleExprToInt_of_canonical hc2 hB', evalUimod_val, if_neg hBne0]
                           have hAlt : Aval.val < B.val := by
                             by_contra hcon
                             push_neg at hcon
@@ -3674,24 +3733,348 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
           rw [if_neg hBge] at hspec_eq
           simp at hspec_eq
 
+theorem seExprUIModCanonical_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
+    (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (e1 e2 : SimpleExpr c) :
+    TranslatesExprCorrectly gconf sconf specs ctx
+      (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
+        (Expr.bop BinOp.uimod e1 e2))
+      (fun symEnv => seExprUIModCanonical md gconf sconf symEnv specs e1 e2) := by
+  intro symEnv hbelow hvalid espec hspec_eq
+  simp only [seExprUIModCanonical] at hspec_eq
+  by_cases hcan : (isCanonicalLiteral e1 && isCanonicalLiteral e2) = true
+  swap
+  · rw [if_neg hcan] at hspec_eq; simp at hspec_eq
+  rw [if_pos hcan] at hspec_eq
+  obtain ⟨hc1, hc2⟩ := Bool.and_eq_true_iff.mp hcan
+  cases hconst : seExprUIModWithConstantDivisor md gconf sconf symEnv specs e1 e2 with
+  | ok result =>
+      rw [hconst] at hspec_eq
+      injection hspec_eq with hspec_eq
+      subst hspec_eq
+      exact seExprUIModWithConstantDivisor_correct gconf specs sconf ctx md e1 e2 hc1 hc2 symEnv
+        hbelow hvalid result hconst
+  | error msg =>
+      rw [hconst] at hspec_eq
+      simp [seExprUIModWithNonConstantDivisor] at hspec_eq
+
+/-- The variables of `negateExprSpec spec`: those of `spec`, its result's, and the new one. -/
+theorem mem_exprSpecVars_negateExprSpec {c : ZKConfig} (spec : ExprSpec c) (v : Var)
+    (hv : v ∈ exprSpecVars (negateExprSpec spec)) :
+    v ∈ exprSpecVars spec ∨ v = Var.ffv spec.nextVarId ∨ v ∈ simpleValVars spec.result := by
+  simp only [negateExprSpec, exprSpecVars, ffVarsOfFormula, bVarsOfFormula, ffVarsOfTerm,
+    bVarsOfTerm, ffVarsOfTerm_simpleSymValToTerm, bVarsOfTerm_simpleSymValToTerm,
+    Std.TreeSet.mem_union_iff] at hv
+  rcases hv with (hff | hnew | hres) | (hb | hb | hb)
+  · exact Or.inl (Std.TreeSet.mem_union_of_left hff)
+  · rcases Std.TreeSet.mem_insert.mp hnew with heq | hmem
+    · exact Or.inr (Or.inl (Var_compare_eq_iff_eq.mp heq).symm)
+    · exact absurd hmem Std.TreeSet.not_mem_emptyc
+  · exact Or.inr (Or.inr (simpleValOwnVars_subset_simpleValVars spec.result v hres))
+  · exact Or.inl (Std.TreeSet.mem_union_of_right hb)
+  · exact absurd hb Std.TreeSet.not_mem_emptyc
+  · exact absurd hb Std.TreeSet.not_mem_emptyc
+
+/-- `negateExprSpec spec` keeps all of `spec`'s variables. -/
+theorem exprSpecVars_subset_negateExprSpec {c : ZKConfig} (spec : ExprSpec c) (v : Var)
+    (hv : v ∈ exprSpecVars spec) : v ∈ exprSpecVars (negateExprSpec spec) := by
+  simp only [exprSpecVars] at hv
+  simp only [negateExprSpec, exprSpecVars, ffVarsOfFormula, bVarsOfFormula]
+  rcases Std.TreeSet.mem_union_iff.mp hv with hff | hb
+  · exact Std.TreeSet.mem_union_of_left (Std.TreeSet.mem_union_of_left hff)
+  · exact Std.TreeSet.mem_union_of_right (Std.TreeSet.mem_union_of_left hb)
+
+/-- The new variable of `negateExprSpec spec` is one of its variables. -/
+theorem newVar_mem_negateExprSpec {c : ZKConfig} (spec : ExprSpec c) :
+    Var.ffv spec.nextVarId ∈ exprSpecVars (negateExprSpec spec) := by
+  simp only [negateExprSpec, exprSpecVars, ffVarsOfFormula, ffVarsOfTerm]
+  exact Std.TreeSet.mem_union_of_left (Std.TreeSet.mem_union_of_right
+    (Std.TreeSet.mem_union_of_left (Std.TreeSet.mem_insert_self ..)))
+
+/-- If `symbolic` correctly translates `concrete`, then negating its result (`negateExprSpec`)
+    correctly translates any `concrete'` that computes minus what `concrete` does. The wrapped
+    spec is only used through its own contract, as in `seExprLeSigned_correct`. -/
+theorem negateExprSpec_correct {c : ZKConfig} (gconf : GlobalConfig c) (sconf : SymExecConfig c)
+    (specs : List (FuncSpec c)) (ctx : FFFormula c)
+    (concrete concrete' : Env c → Except String (FF c))
+    (symbolic : SymEnv c → Except String (ExprSpec c))
+    (h : TranslatesExprCorrectly gconf sconf specs ctx concrete symbolic)
+    (hneg : ∀ env val, concrete' env = Except.ok val ↔
+      ∃ q, concrete env = Except.ok q ∧ val = -q) :
+    TranslatesExprCorrectly gconf sconf specs ctx concrete'
+      (fun symEnv => match symbolic symEnv with
+        | Except.error msg => Except.error msg
+        | Except.ok spec => Except.ok (negateExprSpec spec)) := by
+  intro symEnv hbelow hvalid espec hspec_eq
+  cases hspec : symbolic symEnv with
+  | error msg => simp [hspec] at hspec_eq
+  | ok spec =>
+  simp only [hspec] at hspec_eq
+  injection hspec_eq with hspec_eq
+  subst hspec_eq
+  obtain ⟨h1, h2, h3, h4, h5, h6, _h7, hsound, hcomplete⟩ := h symEnv hbelow hvalid spec hspec
+  have hresBelow : varSetBelow (simpleValVars spec.result) spec.nextVarId := by
+    intro v hv
+    rcases h2 v hv with hin | hin
+    · exact lt_of_lt_of_le (hbelow v hin) h1
+    · exact h4 v hin
+  refine ⟨le_trans h1 (Nat.le_succ _), ?_, ?_, ?_, varSetBelow_mono (Nat.le_succ _) h5,
+    h6, ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+  · intro v hv
+    simp only [negateExprSpec, simpleValVars, simpleValOwnVars, Option.map_none, Option.getD_none,
+      Std.TreeSet.mem_union_iff] at hv
+    rcases hv with hv | hv
+    · rcases Std.TreeSet.mem_insert.mp hv with heq | hmem
+      · rw [← Var_compare_eq_iff_eq.mp heq]
+        exact Or.inr (newVar_mem_negateExprSpec spec)
+      · exact absurd hmem Std.TreeSet.not_mem_emptyc
+    · exact absurd hv Std.TreeSet.not_mem_emptyc
+  · intro v hv
+    rcases mem_exprSpecVars_negateExprSpec spec v hv with hv | hv | hv
+    · exact h3 v hv
+    · rw [hv]; exact Or.inr h1
+    · rcases h2 v hv with hin | hin
+      · exact Or.inl hin
+      · exact h3 v hin
+  · intro v hv
+    rcases mem_exprSpecVars_negateExprSpec spec v hv with hv | hv | hv
+    · exact lt_of_lt_of_le (h4 v hv) (Nat.le_succ _)
+    · rw [hv]; exact Nat.lt_succ_self _
+    · exact lt_of_lt_of_le (hresBelow v hv) (Nat.le_succ _)
+  · intro env assignment hmatch val hval
+    obtain ⟨q, hq, hvalq⟩ := (hneg env val).mp hval
+    obtain ⟨a', hagreeff, hagreebool, hframeff, hframebool, hf, hmatch', hres⟩ :=
+      hsound env assignment hmatch q hq
+    set a'' : Assignment c :=
+      { a' with ff := fun n => if n = spec.nextVarId then -q else a'.ff n } with ha''_def
+    -- `a''` agrees with `a'` on anything below the new variable
+    have hagree : ∀ vs : VarSet, varSetBelow vs spec.nextVarId → agreesOnFF vs a' a'' := by
+      intro vs hvs n hn
+      have hne : n ≠ spec.nextVarId := Nat.ne_of_lt (hvs (Var.ffv n) hn)
+      simp only [ha''_def, if_neg hne]
+    have hnew : a''.ff spec.nextVarId = -q := by simp only [ha''_def, if_true]
+    have hres'' : simpleValMatches a'' spec.result q :=
+      simpleValMatches_agreesOnFF_preserves a' a'' spec.result q (simpleValVars spec.result)
+        (fun v hv => hv) (hagree _ hresBelow) hres
+    have hterm := evalTerm_simpleSymValToTerm gconf a'' spec.result q (specs.map (·.f)) hres''
+    refine ⟨a'', ?_, hagreebool, ?_, ?_, ?_,
+      EnvMatches_agreesOnFF_preserves a' a'' spec.outSymEnv env (hagree _ h5) hmatch', ?_⟩
+    · intro n hn
+      rw [hagreeff n hn]
+      exact hagree _ (varSetBelow_mono h1 hbelow) n hn
+    · intro n hn
+      have hne : n ≠ spec.nextVarId := fun heq => hn (heq ▸ newVar_mem_negateExprSpec spec)
+      simp only [ha''_def, if_neg hne]
+      exact hframeff n (fun hc => hn (exprSpecVars_subset_negateExprSpec spec _ hc))
+    · intro n hn
+      exact hframebool n (fun hc => hn (exprSpecVars_subset_negateExprSpec spec _ hc))
+    · refine evalFormula_and_intro gconf a'' (specs.map (·.f)) _ _ ?_ ?_
+      · rw [← evalFormula_congr gconf (specs.map (·.f)) spec.f a' a''
+          (hagree _ (fun v hv => h4 v (Std.TreeSet.mem_union_of_left hv))) (fun n _ => rfl)]
+        exact hf
+      · simp [evalFormula, evalTerm, hterm, hnew]
+    · simp only [negateExprSpec, simpleValMatches, hnew, hvalq]
+  · intro env assignment hmatch assignment' hagree heval
+    simp only [negateExprSpec] at heval
+    obtain ⟨hf, heq⟩ := evalFormula_and_elim gconf assignment' (specs.map (·.f)) _ _ heval
+    obtain ⟨q, hq, hmatch', hres⟩ := hcomplete env assignment hmatch assignment' hagree hf
+    have hterm :=
+      evalTerm_simpleSymValToTerm gconf assignment' spec.result q (specs.map (·.f)) hres
+    simp only [evalFormula, evalTerm, hterm, Except.ok.injEq] at heq
+    have hnew : assignment'.ff spec.nextVarId = -q := (beq_iff_eq ..).mp heq
+    exact ⟨-q, (hneg env (-q)).mpr ⟨q, hq, rfl⟩, hmatch', by
+      simp only [negateExprSpec, simpleValMatches, hnew]⟩
+
+/-- Concretely, dividing by a negative literal `-n` is minus dividing by `n`. -/
+theorem evalExpr_uidiv_negateNegativeLiteral {c : ZKConfig} (e1 e2 e2' : SimpleExpr c)
+    (hneg : negateNegativeLiteral e2 = some e2') (env : Env c) (val : FF c) :
+    Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env (Expr.bop BinOp.uidiv e1 e2)
+        = Except.ok val ↔
+      ∃ q, Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env (Expr.bop BinOp.uidiv e1 e2')
+        = Except.ok q ∧ val = -q := by
+  cases e2 with
+  | var id => simp [negateNegativeLiteral] at hneg
+  | val x m =>
+      simp only [negateNegativeLiteral] at hneg
+      split at hneg
+      swap
+      · simp at hneg
+      rename_i hm
+      injection hneg with hneg
+      subst hneg
+      have hm0 : m ≠ 0 := ne_of_lt hm
+      have hlit : ∀ (a : FF c) (n : Int),
+          evalSimpleExprToFFValue env (.val a n) = Except.ok a := fun _ _ => rfl
+      have hint : ∀ a b (n : Int), simpleExprToInt (c := c) (.val a n) b = n := fun _ _ _ => rfl
+      cases hv1 : evalSimpleExprToFFValue env e1 with
+      | error msg => simp [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hv1]
+      | ok v1 =>
+          simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hv1, hlit, hint,
+            evalUidiv, neg_eq_zero, if_neg hm0, Int.ediv_neg, Int.cast_neg, Except.ok.injEq]
+          constructor
+          · intro h
+            exact ⟨_, rfl, by rw [neg_neg, h]⟩
+          · rintro ⟨q, rfl, rfl⟩
+            rw [neg_neg]
+
+/-- Concretely, the remainder by a negative literal `-n` is the remainder by `n`. -/
+theorem evalExpr_uimod_negateNegativeLiteral {c : ZKConfig} (e1 e2 e2' : SimpleExpr c)
+    (hneg : negateNegativeLiteral e2 = some e2') (env : Env c) :
+    Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env (Expr.bop BinOp.uimod e1 e2) =
+      Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env (Expr.bop BinOp.uimod e1 e2') := by
+  cases e2 with
+  | var id => simp [negateNegativeLiteral] at hneg
+  | val x m =>
+      simp only [negateNegativeLiteral] at hneg
+      split at hneg
+      swap
+      · simp at hneg
+      injection hneg with hneg
+      subst hneg
+      have hlit : ∀ (a : FF c) (n : Int),
+          evalSimpleExprToFFValue env (.val a n) = Except.ok a := fun _ _ => rfl
+      have hint : ∀ a b (n : Int), simpleExprToInt (c := c) (.val a n) b = n := fun _ _ _ => rfl
+      simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hlit, hint, evalUimod,
+        neg_eq_zero, Int.emod_neg]
+
+/-- A translation that only resolves `e1` and reports a value `g v` built from it, with no
+    constraints and no new variables, is correct as soon as `g v` matches what `concrete`
+    computes. -/
+theorem resolveOnly_correct {c : ZKConfig} (gconf : GlobalConfig c) (sconf : SymExecConfig c)
+    (specs : List (FuncSpec c)) (ctx : FFFormula c) (e1 : SimpleExpr c)
+    (g : SimpleSymVal c → SimpleSymVal c) (concrete : Env c → Except String (FF c))
+    (hvars : ∀ v, ∀ v' ∈ simpleValVars (g v), v' ∈ simpleValVars v)
+    (hconc : ∀ env (assignment : Assignment c) v x, evalSimpleExprToFFValue env e1 = Except.ok x →
+      simpleValMatches assignment v x →
+      ∃ y, concrete env = Except.ok y ∧ simpleValMatches assignment (g v) y) :
+    TranslatesExprCorrectly gconf sconf specs ctx concrete
+      (fun symEnv => match resolveSimpleExpr symEnv e1 with
+        | Except.error msg => Except.error msg
+        | Except.ok v => Except.ok {
+            outSymEnv := symEnv, f := FFFormula.true,
+            nextVarId := sconf.nextVarId, result := g v }) := by
+  intro symEnv hbelow _hvalid espec hspec_eq
+  cases hres : resolveSimpleExpr symEnv e1 with
+  | error msg => simp [hres] at hspec_eq
+  | ok v =>
+  simp only [hres] at hspec_eq
+  injection hspec_eq with hspec_eq
+  subst hspec_eq
+  have hsub := Corellzk2smt.SymExec.Correctness.Lemmas.resolveSimpleExpr_vars_subset
+    symEnv e1 v hres
+  refine ⟨le_refl _, fun v' hv' => Or.inl (hsub v' (hvars v v' hv')), ?_, ?_, hbelow,
+    fun v' hv' => Or.inl hv', ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+  · intro v' hv'
+    rcases Std.TreeSet.mem_union_iff.mp hv' with h | h <;>
+      simp only [ffVarsOfFormula, bVarsOfFormula] at h <;>
+      exact absurd h Std.TreeSet.not_mem_emptyc
+  · intro v' hv'
+    rcases Std.TreeSet.mem_union_iff.mp hv' with h | h <;>
+      simp only [ffVarsOfFormula, bVarsOfFormula] at h <;>
+      exact absurd h Std.TreeSet.not_mem_emptyc
+  · intro env assignment hmatch val hval
+    obtain ⟨x, hx, hm⟩ := resolveSimpleExpr_correct symEnv e1 env assignment v hmatch hres
+    obtain ⟨y, hy, hmy⟩ := hconc env assignment v x hx hm
+    rw [hy] at hval
+    injection hval with hval
+    subst hval
+    exact ⟨assignment, (fun n _ => rfl), (fun n _ => rfl), (fun n _ => rfl),
+      (fun n _ => rfl), by simp only [evalFormula], hmatch, hmy⟩
+  · intro env assignment hmatch assignment' hagree _heval
+    have hmatch' := EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env hagree hmatch
+    obtain ⟨x, hx, hm⟩ := resolveSimpleExpr_correct symEnv e1 env assignment' v hmatch' hres
+    obtain ⟨y, hy, hmy⟩ := hconc env assignment' v x hx hm
+    exact ⟨y, hy, hmatch', hmy⟩
+
+/-- Dividing a field value by an integer of absolute value `p` or more gives quotient `0`. -/
+theorem val_ediv_large {c : ZKConfig} (x : FF c) (m : Int) (hm : c.p ≤ m.natAbs) :
+    (x.val : Int) / m = 0 := by
+  have hlt := ZMod.val_lt x
+  exact Int.ediv_eq_zero_of_lt_abs (Int.natCast_nonneg _) (by rw [Int.abs_eq_natAbs]; omega)
+
+/-- Concretely, a canonical `e1` divided by a large literal is `0`. -/
+theorem evalExpr_uidiv_large {c : ZKConfig} (e1 e2 : SimpleExpr c)
+    (hc1 : isCanonicalLiteral e1 = true) (hl : isLargeLiteral e2 = true) (env : Env c) (x : FF c)
+    (hx : evalSimpleExprToFFValue env e1 = Except.ok x) :
+    Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env (Expr.bop BinOp.uidiv e1 e2)
+      = Except.ok 0 := by
+  cases e2 with
+  | var id => simp [isLargeLiteral] at hl
+  | val a m =>
+      have hm : c.p ≤ m.natAbs := of_decide_eq_true hl
+      have hm0 : m ≠ 0 := by have := c.p_gt_two; omega
+      have hlit : evalSimpleExprToFFValue env (.val a m) = Except.ok a := rfl
+      have hint : simpleExprToInt (c := c) (.val a m) a = m := rfl
+      simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hx, hlit, hint,
+        simpleExprToInt_of_canonical hc1 hx, evalUidiv, if_neg hm0, val_ediv_large x m hm,
+        Int.cast_zero]
+
+/-- Concretely, the remainder of a canonical `e1` by a large literal is `e1` itself. -/
+theorem evalExpr_uimod_large {c : ZKConfig} (e1 e2 : SimpleExpr c)
+    (hc1 : isCanonicalLiteral e1 = true) (hl : isLargeLiteral e2 = true) (env : Env c) (x : FF c)
+    (hx : evalSimpleExprToFFValue env e1 = Except.ok x) :
+    Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env (Expr.bop BinOp.uimod e1 e2)
+      = Except.ok x := by
+  cases e2 with
+  | var id => simp [isLargeLiteral] at hl
+  | val a m =>
+      have hm : c.p ≤ m.natAbs := of_decide_eq_true hl
+      have hm0 : m ≠ 0 := by have := c.p_gt_two; omega
+      have hlit : evalSimpleExprToFFValue env (.val a m) = Except.ok a := rfl
+      have hint : simpleExprToInt (c := c) (.val a m) a = m := rfl
+      have hround : ((x.val : Nat) : FF c) = x := ZMod.natCast_rightInverse x
+      simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, hx, hlit, hint,
+        simpleExprToInt_of_canonical hc1 hx, evalUimod, if_neg hm0, Int.emod_def,
+        val_ediv_large x m hm, mul_zero, sub_zero, Int.cast_natCast, hround]
+
+/-- `.uidiv`, for any operands: a divisor of absolute value `p` or more is
+    `resolveOnly_correct`, a negative literal divisor goes through the positive one
+    (`negateExprSpec_correct`), everything else is `seExprUIDivCanonical_correct`. -/
+theorem seExprUIDiv_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
+    (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (e1 e2 : SimpleExpr c) :
+    TranslatesExprCorrectly gconf sconf specs ctx
+      (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
+        (Expr.bop BinOp.uidiv e1 e2))
+      (fun symEnv => seExprUIDiv md gconf sconf symEnv specs e1 e2) := by
+  simp only [seExprUIDiv]
+  by_cases hlarge : (isCanonicalLiteral e1 && isLargeLiteral e2) = true
+  · simp only [if_pos hlarge]
+    obtain ⟨hc1, hl⟩ := Bool.and_eq_true_iff.mp hlarge
+    exact resolveOnly_correct gconf sconf specs ctx e1 (fun _ => SimpleSymVal.const 0) _
+      (fun _ v' hv' => by
+        simp only [simpleValVars] at hv'
+        exact absurd hv' Std.TreeSet.not_mem_emptyc)
+      (fun env _ _ x hx hm => ⟨0, evalExpr_uidiv_large e1 e2 hc1 hl env x hx,
+        by simp [simpleValMatches]⟩)
+  simp only [if_neg hlarge]
+  cases hneg : negateNegativeLiteral e2 with
+  | none => exact seExprUIDivCanonical_correct gconf specs sconf ctx md e1 e2
+  | some e2' =>
+      exact negateExprSpec_correct gconf sconf specs ctx _ _ _
+        (seExprUIDivCanonical_correct gconf specs sconf ctx md e1 e2')
+        (evalExpr_uidiv_negateNegativeLiteral e1 e2 e2' hneg)
+
+/-- `.uimod`, for any operands: a divisor of absolute value `p` or more is
+    `resolveOnly_correct`, a negative literal divisor behaves exactly as the positive one,
+    everything else is `seExprUIModCanonical_correct`. -/
 theorem seExprUIMod_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
     (sconf : SymExecConfig c) (ctx : FFFormula c) (md : CmdMD) (e1 e2 : SimpleExpr c) :
     TranslatesExprCorrectly gconf sconf specs ctx
       (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
         (Expr.bop BinOp.uimod e1 e2))
       (fun symEnv => seExprUIMod md gconf sconf symEnv specs e1 e2) := by
-  intro symEnv hbelow hvalid espec hspec_eq
-  simp only [seExprUIMod] at hspec_eq
-  cases hconst : seExprUIModWithConstantDivisor md gconf sconf symEnv specs e1 e2 with
-  | ok result =>
-      rw [hconst] at hspec_eq
-      injection hspec_eq with hspec_eq
-      subst hspec_eq
-      exact seExprUIModWithConstantDivisor_correct gconf specs sconf ctx md e1 e2 symEnv
-        hbelow hvalid result hconst
-  | error msg =>
-      rw [hconst] at hspec_eq
-      simp [seExprUIModWithNonConstantDivisor] at hspec_eq
+  simp only [seExprUIMod]
+  by_cases hlarge : (isCanonicalLiteral e1 && isLargeLiteral e2) = true
+  · simp only [if_pos hlarge]
+    obtain ⟨hc1, hl⟩ := Bool.and_eq_true_iff.mp hlarge
+    exact resolveOnly_correct gconf sconf specs ctx e1 (fun v => v) _
+      (fun _ _ hv' => hv')
+      (fun env _ _ x hx hm => ⟨x, evalExpr_uimod_large e1 e2 hc1 hl env x hx, hm⟩)
+  simp only [if_neg hlarge]
+  cases hneg : negateNegativeLiteral e2 with
+  | none => exact seExprUIModCanonical_correct gconf specs sconf ctx md e1 e2
+  | some e2' =>
+      simp only [evalExpr_uimod_negateNegativeLiteral e1 e2 e2' hneg]
+      exact seExprUIModCanonical_correct gconf specs sconf ctx md e1 e2'
 
 /-- `seExprNeg` resolves `e1`'s own symbolic value `v`, mints one fresh var tied to it via
     `outVar = -v`, and reports that fresh var as the result -- structurally identical to the

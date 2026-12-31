@@ -75,12 +75,12 @@ theorem seEvalExprConcreteValue_isConst {c : ZKConfig} (md : CmdMD) (gconf : Glo
           | ok r => rw [hdiv] at heq; injection heq with heq; exact ⟨_, heq.symm⟩
       | uimod =>
           simp only [] at heq
-          cases hmod : evalUimod v1 v2 with
+          cases hmod : evalUimod (c := c) (simpleExprToInt s1 v1) (simpleExprToInt s2 v2) with
           | error msg => rw [hmod] at heq; simp at heq
           | ok r => rw [hmod] at heq; injection heq with heq; exact ⟨_, heq.symm⟩
       | uidiv =>
           simp only [] at heq
-          cases hdiv : evalUidiv v1 v2 with
+          cases hdiv : evalUidiv (c := c) (simpleExprToInt s1 v1) (simpleExprToInt s2 v2) with
           | error msg => rw [hdiv] at heq; simp at heq
           | ok r => rw [hdiv] at heq; injection heq with heq; exact ⟨_, heq.symm⟩
       | _ => (injection heq with heq; exact ⟨_, heq.symm⟩)
@@ -131,7 +131,7 @@ theorem seEvalExprConcreteValue_correct {c : ZKConfig} (md : CmdMD) (gconf : Glo
               simp [heq]
       | uimod =>
           simp only [] at heq
-          cases hmod : evalUimod v1 v2 with
+          cases hmod : evalUimod (c := c) (simpleExprToInt s1 v1) (simpleExprToInt s2 v2) with
           | error msg => rw [hmod] at heq; simp at heq
           | ok r =>
               rw [hmod] at heq
@@ -140,7 +140,7 @@ theorem seEvalExprConcreteValue_correct {c : ZKConfig} (md : CmdMD) (gconf : Glo
               simp [heq]
       | uidiv =>
           simp only [] at heq
-          cases hdiv : evalUidiv v1 v2 with
+          cases hdiv : evalUidiv (c := c) (simpleExprToInt s1 v1) (simpleExprToInt s2 v2) with
           | error msg => rw [hdiv] at heq; simp at heq
           | ok r =>
               rw [hdiv] at heq
@@ -477,14 +477,18 @@ theorem seEvalExpr_div_eq {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig c)
     `.and`/`.range` trees), but `SimpleCmdCorrectness.lean` only ever needs these two coarser facts
     (domain-of-defined and `FormulaNamesBelow` bookkeeping), so this is what's proved directly
     against the implementation instead. -/
-theorem seEvalExpr_uidiv_facts {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig c)
+theorem seExprUIDivCanonical_facts {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig c)
     (sconf : SymExecConfig c) (symEnv : SymEnv c) (specs : List (FuncSpec c))
     (s1 s2 : SimpleExpr c) (exprSpec : ExprSpec c)
-    (heq : seEvalExpr md gconf sconf symEnv specs (Expr.bop BinOp.uidiv s1 s2)
+    (heq : seExprUIDivCanonical md gconf sconf symEnv specs s1 s2
       = Except.ok exprSpec) :
     exprSpec.outSymEnv = symEnv ∧
       ∀ badName, Corellzk2smt.FFConstraints.Lemmas.FormulaNamesBelow exprSpec.f badName := by
-  simp only [seEvalExpr, seExprUIDiv] at heq
+  simp only [seExprUIDivCanonical] at heq
+  by_cases hcan : (isCanonicalLiteral s1 && isCanonicalLiteral s2) = true
+  swap
+  · rw [if_neg hcan] at heq; simp at heq
+  rw [if_pos hcan] at heq
   cases hconst : seExprUIDivWithConstantDivisor md gconf sconf symEnv specs s1 s2 with
   | error msg =>
       rw [hconst] at heq
@@ -547,17 +551,59 @@ theorem seEvalExpr_uidiv_facts {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig
                 rw [if_neg hBge] at hconst
                 simp at hconst
 
-/-- Mirror of `seEvalExpr_uidiv_facts`, for `.uimod` -- same reasoning, same four branches of
-    `seExprUIModWithConstantDivisor` (shares `uiDivModGadget`/`uiDivModGadgetLargeDivisor` with
-    `.uidiv`, so the `.call`-free argument for `FormulaNamesBelow` is identical). -/
-theorem seEvalExpr_uimod_facts {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig c)
+/-- `seExprUIDivCanonical_facts`, extended to negative and large literal divisors. -/
+theorem seEvalExpr_uidiv_facts {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig c)
     (sconf : SymExecConfig c) (symEnv : SymEnv c) (specs : List (FuncSpec c))
     (s1 s2 : SimpleExpr c) (exprSpec : ExprSpec c)
-    (heq : seEvalExpr md gconf sconf symEnv specs (Expr.bop BinOp.uimod s1 s2)
+    (heq : seEvalExpr md gconf sconf symEnv specs (Expr.bop BinOp.uidiv s1 s2)
       = Except.ok exprSpec) :
     exprSpec.outSymEnv = symEnv ∧
       ∀ badName, Corellzk2smt.FFConstraints.Lemmas.FormulaNamesBelow exprSpec.f badName := by
-  simp only [seEvalExpr, seExprUIMod] at heq
+  simp only [seEvalExpr, seExprUIDiv] at heq
+  by_cases hlarge : (isCanonicalLiteral s1 && isLargeLiteral s2) = true
+  · rw [if_pos hlarge] at heq
+    cases hres1 : resolveSimpleExpr symEnv s1 with
+    | error msg => rw [hres1] at heq; simp at heq
+    | ok v =>
+        rw [hres1] at heq
+        injection heq with heq
+        subst heq
+        exact ⟨rfl, fun badName => by simp [Corellzk2smt.FFConstraints.Lemmas.FormulaNamesBelow]⟩
+  rw [if_neg hlarge] at heq
+  cases hneg : negateNegativeLiteral s2 with
+  | none =>
+      rw [hneg] at heq
+      exact seExprUIDivCanonical_facts md gconf sconf symEnv specs s1 s2 exprSpec heq
+  | some s2' =>
+      rw [hneg] at heq
+      cases hspec : seExprUIDivCanonical md gconf sconf symEnv specs s1 s2' with
+      | error msg => simp [hspec] at heq
+      | ok spec =>
+          simp only [hspec] at heq
+          injection heq with heq
+          subst heq
+          obtain ⟨hout, hnames⟩ :=
+            seExprUIDivCanonical_facts md gconf sconf symEnv specs s1 s2' spec hspec
+          exact ⟨hout, fun badName => by
+            simp [negateExprSpec, Corellzk2smt.FFConstraints.Lemmas.FormulaNamesBelow,
+              Corellzk2smt.FFConstraints.Lemmas.TermNamesBelow, hnames badName,
+              Corellzk2smt.SymExec.Correctness.Lemmas.simpleSymValToTerm_names_below]⟩
+
+/-- Mirror of `seEvalExpr_uidiv_facts`, for `.uimod` -- same reasoning, same four branches of
+    `seExprUIModWithConstantDivisor` (shares `uiDivModGadget`/`uiDivModGadgetLargeDivisor` with
+    `.uidiv`, so the `.call`-free argument for `FormulaNamesBelow` is identical). -/
+theorem seExprUIModCanonical_facts {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig c)
+    (sconf : SymExecConfig c) (symEnv : SymEnv c) (specs : List (FuncSpec c))
+    (s1 s2 : SimpleExpr c) (exprSpec : ExprSpec c)
+    (heq : seExprUIModCanonical md gconf sconf symEnv specs s1 s2
+      = Except.ok exprSpec) :
+    exprSpec.outSymEnv = symEnv ∧
+      ∀ badName, Corellzk2smt.FFConstraints.Lemmas.FormulaNamesBelow exprSpec.f badName := by
+  simp only [seExprUIModCanonical] at heq
+  by_cases hcan : (isCanonicalLiteral s1 && isCanonicalLiteral s2) = true
+  swap
+  · rw [if_neg hcan] at heq; simp at heq
+  rw [if_pos hcan] at heq
   cases hconst : seExprUIModWithConstantDivisor md gconf sconf symEnv specs s1 s2 with
   | error msg =>
       rw [hconst] at heq
@@ -619,6 +665,34 @@ theorem seEvalExpr_uimod_facts {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig
               · exfalso
                 rw [if_neg hBge] at hconst
                 simp at hconst
+
+/-- `seExprUIModCanonical_facts`, extended to negative and large literal divisors. -/
+theorem seEvalExpr_uimod_facts {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig c)
+    (sconf : SymExecConfig c) (symEnv : SymEnv c) (specs : List (FuncSpec c))
+    (s1 s2 : SimpleExpr c) (exprSpec : ExprSpec c)
+    (heq : seEvalExpr md gconf sconf symEnv specs (Expr.bop BinOp.uimod s1 s2)
+      = Except.ok exprSpec) :
+    exprSpec.outSymEnv = symEnv ∧
+      ∀ badName, Corellzk2smt.FFConstraints.Lemmas.FormulaNamesBelow exprSpec.f badName := by
+  simp only [seEvalExpr, seExprUIMod] at heq
+  by_cases hlarge : (isCanonicalLiteral s1 && isLargeLiteral s2) = true
+  · rw [if_pos hlarge] at heq
+    cases hres1 : resolveSimpleExpr symEnv s1 with
+    | error msg => rw [hres1] at heq; simp at heq
+    | ok v =>
+        rw [hres1] at heq
+        injection heq with heq
+        subst heq
+        exact ⟨rfl, fun badName => by simp [Corellzk2smt.FFConstraints.Lemmas.FormulaNamesBelow]⟩
+  rw [if_neg hlarge] at heq
+  cases hneg : negateNegativeLiteral s2 with
+  | none =>
+      rw [hneg] at heq
+      exact seExprUIModCanonical_facts md gconf sconf symEnv specs s1 s2 exprSpec heq
+  | some s2' =>
+      rw [hneg] at heq
+      simp only [] at heq
+      exact seExprUIModCanonical_facts md gconf sconf symEnv specs s1 s2' exprSpec heq
 
 /-- `seEvalExpr` on `.bop .lt s1 s2`, when it succeeds, does so via one of `seExprLtSigned`'s three
     branches (constant-RHS, constant-LHS, neither) -- `outSymEnv` is unchanged in all three, and

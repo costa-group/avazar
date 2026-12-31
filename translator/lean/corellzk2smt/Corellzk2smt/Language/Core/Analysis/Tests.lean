@@ -88,15 +88,15 @@ private def bareBody {c : ZKConfig} (f : FuncWithMD c) : List (BareCom c) :=
 
 private def p4Main : FuncWithMD F5 :=
   mkFunc "main" [⟨"x", .ff⟩] [⟨"y", .ff⟩]
-    [ mkCmd (.assign "a" (.bop .add (.var "x") (.val 1)))
-    , mkCmd (.assign "b" (.bop .mul (.var "x") (.val 2)))
+    [ mkCmd (.assign "a" (.bop .add (.var "x") (.val 1 1)))
+    , mkCmd (.assign "b" (.bop .mul (.var "x") (.val 2 2)))
     , mkCmd (.assign "y" (.id (.var "a")))
     ]
 
 private def p4Prog : ProgWithMD F5 := mkProg [p4Main]
 
 example : (progFuncs (removeUselessProg p4Prog)).map bareBody =
-    [[ .assign "a" (.bop .add (.var "x") (.val 1))
+    [[ .assign "a" (.bop .add (.var "x") (.val 1 1))
      , .assign "y" (.id (.var "a")) ]] := by rfl
 
 -- p5: calls, arrays, and if-statements bundled together
@@ -141,24 +141,24 @@ private def p5Helper : FuncWithMD F5 :=
 
 private def p5Main : FuncWithMD F5 :=
   mkFunc "main" [⟨"x", .ff⟩, ⟨"w", .ff⟩] [⟨"result", .ff⟩]
-    [ mkCmd (.assign "dead1" (.bop .mul (.var "x") (.val 99)))
+    [ mkCmd (.assign "dead1" (.bop .mul (.var "x") (.val 99 99)))
     , mkCmd (.func_call ["s2", "p2"] "helper" [.var "x", .var "w"])
     , mkCmd (.func_call ["sum", "prod"] "helper" [.var "x", .var "w"])
-    , mkCmd (.new_array "deadarr" (.val 4))
-    , mkCmd (.write_array "deadarr" (.val 0) (.var "x"))
-    , mkCmd (.new_array "livearr" (.val 4))
-    , mkCmd (.write_array "livearr" (.val 0) (.var "w"))
-    , mkCmd (.read_array "fromArr" "livearr" (.val 0))
+    , mkCmd (.new_array "deadarr" (.val 4 4))
+    , mkCmd (.write_array "deadarr" (.val 0 0) (.var "x"))
+    , mkCmd (.new_array "livearr" (.val 4 4))
+    , mkCmd (.write_array "livearr" (.val 0 0) (.var "w"))
+    , mkCmd (.read_array "fromArr" "livearr" (.val 0 0))
     , mkCmd (.copy_array "deadcopy" "livearr")
-    , mkCmd (.assign "cond1" (.bop .gt (.var "x") (.val 0)))
-    , mkCmd (.if_stmt (.eq (.var "cond1") (.val 1))
-        [ mkCmd (.assign "junk1" (.bop .add (.var "x") (.val 1))) ]
-        [ mkCmd (.assign "junk2" (.bop .add (.var "x") (.val 2))) ])
-    , mkCmd (.assign "cond2" (.bop .gt (.var "w") (.val 0)))
-    , mkCmd (.if_stmt (.eq (.var "cond2") (.val 1))
-        [ mkCmd (.assign "junk3" (.bop .mul (.var "w") (.val 3)))
-        , mkCmd (.assign "branchval" (.bop .add (.var "w") (.val 1))) ]
-        [ mkCmd (.assign "junk4" (.bop .mul (.var "w") (.val 4))) ])
+    , mkCmd (.assign "cond1" (.bop .gt (.var "x") (.val 0 0)))
+    , mkCmd (.if_stmt (.eq (.var "cond1") (.val 1 1))
+        [ mkCmd (.assign "junk1" (.bop .add (.var "x") (.val 1 1))) ]
+        [ mkCmd (.assign "junk2" (.bop .add (.var "x") (.val 2 2))) ])
+    , mkCmd (.assign "cond2" (.bop .gt (.var "w") (.val 0 0)))
+    , mkCmd (.if_stmt (.eq (.var "cond2") (.val 1 1))
+        [ mkCmd (.assign "junk3" (.bop .mul (.var "w") (.val 3 3)))
+        , mkCmd (.assign "branchval" (.bop .add (.var "w") (.val 1 1))) ]
+        [ mkCmd (.assign "junk4" (.bop .mul (.var "w") (.val 4 4))) ])
     , mkCmd (.assign "tmp" (.bop .add (.var "sum") (.var "branchval")))
     , mkCmd (.assign "result" (.bop .add (.var "tmp") (.var "fromArr")))
     ]
@@ -169,12 +169,12 @@ example : (progFuncs (removeUselessProg p5Prog)).map bareBody =
     [ [ .assign "s" (.bop .add (.var "x") (.var "y"))
       , .assign "p" (.bop .mul (.var "x") (.var "y")) ]
     , [ .func_call ["sum", "prod"] "helper" [.var "x", .var "w"]
-      , .new_array "livearr" (.val 4)
-      , .write_array "livearr" (.val 0) (.var "w")
-      , .read_array "fromArr" "livearr" (.val 0)
-      , .assign "cond2" (.bop .gt (.var "w") (.val 0))
-      , .if_stmt (.eq (.var "cond2") (.val 1))
-          [ .assign "branchval" (.bop .add (.var "w") (.val 1)) ]
+      , .new_array "livearr" (.val 4 4)
+      , .write_array "livearr" (.val 0 0) (.var "w")
+      , .read_array "fromArr" "livearr" (.val 0 0)
+      , .assign "cond2" (.bop .gt (.var "w") (.val 0 0))
+      , .if_stmt (.eq (.var "cond2") (.val 1 1))
+          [ .assign "branchval" (.bop .add (.var "w") (.val 1 1)) ]
           []
       , .assign "tmp" (.bop .add (.var "sum") (.var "branchval"))
       , .assign "result" (.bop .add (.var "tmp") (.var "fromArr")) ]
@@ -194,19 +194,19 @@ example : (progFuncs (removeUselessProg p5Prog)).map bareBody =
 
 private def p6Main : FuncWithMD F5 :=
   mkFunc "main" [⟨"x", .ff⟩] [⟨"acc", .ff⟩]
-    [ mkCmd (.assign "acc" (.id (.val 0)))
-    , mkCmd (.loop_exp (.val 5)
-        [ mkCmd (.assign "junk" (.bop .add (.var "x") (.val 1))) ])
-    , mkCmd (.loop_exp (.val 4)
+    [ mkCmd (.assign "acc" (.id (.val 0 0)))
+    , mkCmd (.loop_exp (.val 5 5)
+        [ mkCmd (.assign "junk" (.bop .add (.var "x") (.val 1 1))) ])
+    , mkCmd (.loop_exp (.val 4 4)
         [ mkCmd (.assign "acc" (.bop .add (.var "acc") (.var "x")))
-        , mkCmd (.assign "junk2" (.bop .mul (.var "x") (.val 3))) ])
+        , mkCmd (.assign "junk2" (.bop .mul (.var "x") (.val 3 3))) ])
     ]
 
 private def p6Prog : ProgWithMD F5 := mkProg [p6Main]
 
 example : (progFuncs (removeUselessProg p6Prog)).map bareBody =
-    [[ .assign "acc" (.id (.val 0))
-     , .loop_exp (.val 4) [ .assign "acc" (.bop .add (.var "acc") (.var "x")) ] ]] := by
+    [[ .assign "acc" (.id (.val 0 0))
+     , .loop_exp (.val 4 4) [ .assign "acc" (.bop .add (.var "acc") (.var "x")) ] ]] := by
   rfl
 
 -- p7: a loop with a genuine cross-iteration dependency
@@ -233,10 +233,10 @@ example : (progFuncs (removeUselessProg p6Prog)).map bareBody =
 
 private def p7Main : FuncWithMD F5 :=
   mkFunc "main" [⟨"w", .ff⟩] [⟨"x", .ff⟩]
-    [ mkCmd (.assign "x" (.id (.val 0)))
-    , mkCmd (.assign "y" (.id (.val 0)))
-    , mkCmd (.assign "z" (.id (.val 0)))
-    , mkCmd (.loop_exp (.val 3)
+    [ mkCmd (.assign "x" (.id (.val 0 0)))
+    , mkCmd (.assign "y" (.id (.val 0 0)))
+    , mkCmd (.assign "z" (.id (.val 0 0)))
+    , mkCmd (.loop_exp (.val 3 3)
         [ mkCmd (.assign "x" (.id (.var "y")))
         , mkCmd (.assign "y" (.id (.var "z")))
         , mkCmd (.assign "z" (.id (.var "w"))) ])
@@ -245,9 +245,9 @@ private def p7Main : FuncWithMD F5 :=
 private def p7Prog : ProgWithMD F5 := mkProg [p7Main]
 
 example : (progFuncs (removeUselessProg p7Prog)).map bareBody =
-    [[ .assign "y" (.id (.val 0))
-     , .assign "z" (.id (.val 0))
-     , .loop_exp (.val 3)
+    [[ .assign "y" (.id (.val 0 0))
+     , .assign "z" (.id (.val 0 0))
+     , .loop_exp (.val 3 3)
          [ .assign "x" (.id (.var "y"))
          , .assign "y" (.id (.var "z"))
          , .assign "z" (.id (.var "w")) ] ]] := by rfl
@@ -273,16 +273,16 @@ example : (progFuncs (removeUselessProg p7Prog)).map bareBody =
 
 private def p8Main : FuncWithMD F5 :=
   mkFunc "main" [⟨"cond", .ff⟩, ⟨"y", .ff⟩] [⟨"z", .ff⟩]
-    [ mkCmd (.if_stmt (.eq (.var "cond") (.val 1))
-        [ mkCmd (.assign "y" (.id (.val 1))) ]
+    [ mkCmd (.if_stmt (.eq (.var "cond") (.val 1 1))
+        [ mkCmd (.assign "y" (.id (.val 1 1))) ]
         [])
     , mkCmd (.assign "z" (.id (.var "y")))
     ]
 
 -- Nothing is removed: both the if-statement and `z = y` survive unchanged.
 example : bareBody (removeUselessFunc p8Main) =
-    [ .if_stmt (.eq (.var "cond") (.val 1))
-        [ .assign "y" (.id (.val 1)) ]
+    [ .if_stmt (.eq (.var "cond") (.val 1 1))
+        [ .assign "y" (.id (.val 1 1)) ]
         []
     , .assign "z" (.id (.var "y")) ] := by rfl
 

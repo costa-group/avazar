@@ -65,10 +65,14 @@ structure ProgMD where
   deriving Repr, BEq, Inhabited
 
 
-/- A simple expression is either a variable or a finite field value -/
+/- A simple expression is either a variable or a literal. A literal keeps both its finite field
+   value and the original integer it was written as: operations like `uidiv`/`uimod` are defined
+   on the integer, which cannot be recovered from the field value (e.g., `-7` and `p-7` are the
+   same field element but give different quotients/remainders).
+-/
 inductive SimpleExpr (c : ZKConfig) where
   | var (name : VarID) : SimpleExpr c   -- variable
-  | val (val : FF c) : SimpleExpr c     -- FF value
+  | val (val : FF c) (orig_val : Int) : SimpleExpr c -- FF value, and the original integer
   deriving Repr, BEq, Inhabited
 
 /- Binary operations -/

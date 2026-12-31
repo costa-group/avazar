@@ -97,7 +97,7 @@ def fetch_bin_rep {c : ZKConfig}
             fetch_bin_rep_var md gconf sconf senv id v
         | Except.ok (SymValue.simple (SimpleSymVal.const v)) =>
             fetch_bin_rep_const md gconf sconf senv v
-  | .val v =>
+  | .val v _ =>
         fetch_bin_rep_const md gconf sconf senv v
 
 end Corellzk2smt.SymExec.BinaryExpansion

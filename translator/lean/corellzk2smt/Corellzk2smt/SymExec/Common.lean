@@ -23,7 +23,7 @@ def tryEvalSimpleExprToFFValue {c : ZKConfig}
       | .simple (SimpleSymVal.const v) => Except.ok v
       | _ => Except.error s!"Variable '{id}' is not a constant"
     | Except.error err => Except.error err
-  | .val v => Except.ok v
+  | .val v _ => Except.ok v
 
 /- The FF-constraint term a simple symbolic value denotes: a constant becomes a literal term,
    a symbolic variable becomes a reference to its constraint variable. Ignores any cached
@@ -45,7 +45,7 @@ def resolveSimpleExpr {c : ZKConfig}
     | Except.ok (.simple sv) => Except.ok sv
     | Except.ok (.array _) => Except.error s!"Variable '{id}' is an array, expected scalar"
     | Except.error err => Except.error err
-  | .val v => Except.ok (.const v)
+  | .val v _ => Except.ok (.const v)
 
 /-- Resolve a simple expression against a symbolic environment, giving back its full symbolic
     value -- unlike `resolveSimpleExpr`, this also accepts (and passes through) a whole array,
@@ -57,7 +57,7 @@ def resolveSimpleExprToSymValue {c : ZKConfig}
     : Except String (SymValue c) :=
   match s with
   | .var id => getVar senv id
-  | .val v => Except.ok (.simple (.const v))
+  | .val v _ => Except.ok (.simple (.const v))
 
 /-- `resolveSimpleExprToSymValue`, for a whole argument list. -/
 def resolveSimpleExprsToSymValue {c : ZKConfig}
