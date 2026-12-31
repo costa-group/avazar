@@ -443,7 +443,7 @@ theorem seNewArray_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List
             refine ⟨assignment', hagreeff, hagreebool, ?_, ?_, ?_, ?_⟩
             · rw [heqf_eq]; exact hframeff
             · rw [heqf_eq]; exact hframebool
-            · rw [heqf_eq]; exact newArrayEqf_sound gconf (specs.map (·.f)) assignment' nv n
+            · rw [heqf_eq]; exact newArrayEqf_sound gconf (macrosOf specs) assignment' nv n
                 hrangeff
             · rw [← hc]
               have hvalmatch : symValMatches assignment' (freshRetSymValue (c := c) nv
@@ -466,7 +466,7 @@ theorem seNewArray_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List
               hagree hmatch
             have hceval := tryEvalSimpleExprToFFValue_correct symEnv size env assignment'
               sizeValue hmatch' hsize
-            have hrangeff := newArrayEqf_complete gconf (specs.map (·.f)) assignment' nv n heval_f
+            have hrangeff := newArrayEqf_complete gconf (macrosOf specs) assignment' nv n heval_f
             have hvalmatch : symValMatches assignment' (freshRetSymValue (c := c) nv
                 (VarType.array n)) (Value.array (List.replicate n (0 : FF c)).toArray) := by
               apply freshRetSymValue_symValMatches
@@ -714,7 +714,7 @@ theorem seReadArrayConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c)
                               (arr[indexValue.val]'h) (varr[indexValue.val]'h')
                               (symEnvVars symEnv) hsub_val hagreeff hmatchElem
                           have hevalTerm' := evalTerm_simpleSymValToTerm gconf assignment'
-                            (arr[indexValue.val]'h) (varr[indexValue.val]'h') (specs.map (·.f))
+                            (arr[indexValue.val]'h) (varr[indexValue.val]'h') (macrosOf specs)
                             hmatchElem'
                           have hffeval : assignment'.ff sconf.nextVarId
                               = varr[indexValue.val]'h' := by simp [hassignment'_def]
@@ -748,7 +748,7 @@ theorem seReadArrayConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c)
                               (by simp only [Array.length_toList]; exact h)
                               (by simp only [Array.length_toList]; exact h')
                           have hevalTerm' := evalTerm_simpleSymValToTerm gconf assignment'
-                            (arr[indexValue.val]'h) (varr[indexValue.val]'h') (specs.map (·.f))
+                            (arr[indexValue.val]'h) (varr[indexValue.val]'h') (macrosOf specs)
                             hmatchElem
                           simp only [evalFormula, evalTerm, hevalTerm', Except.ok.injEq]
                             at heval_f
@@ -1059,7 +1059,7 @@ theorem seReadArrayNonConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c
         evalSimpleExprToFFValue env index = Except.ok iv ∧
         env.get? a = some (Value.array varr) ∧ arr.toList.length = varr.toList.length ∧
         evalFormula gconf assignment (readArrayChain idx sconf.nextVarId arr.toList 0)
-          (specs.map (·.f)) =
+          (macrosOf specs) =
           Except.ok (decide (varr.toList[iv.val]? = some (assignment.ff sconf.nextVarId))) := by
     intro env assignment hmatch
     obtain ⟨iv, hiv, hivm⟩ := resolveSimpleExpr_correct symEnv index env assignment idx hmatch hidx
@@ -1330,9 +1330,9 @@ theorem seWriteArrayConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c)
                                 simpleValMatches_agreesOnFF_preserves assignment assignment' v
                                   valueVal (symEnvVars symEnv) hsub_v hagreeff hvmatch
                               have hevalTermV' : evalTerm gconf assignment'
-                                  (simpleSymValToTerm v) (specs.map (·.f)) = Except.ok valueVal :=
+                                  (simpleSymValToTerm v) (macrosOf specs) = Except.ok valueVal :=
                                 evalTerm_simpleSymValToTerm gconf assignment' v valueVal
-                                  (specs.map (·.f)) hsimpleMatchV'
+                                  (macrosOf specs) hsimpleMatchV'
                               have hffeval : assignment'.ff sconf.nextVarId = valueVal := by
                                 simp [hassignment'_def]
                               have hsub_arr_elems : ∀ sv ∈ arr.toList,
@@ -1385,9 +1385,9 @@ theorem seWriteArrayConstantIdx_correct {c : ZKConfig} (gconf : GlobalConfig c)
                                 resolveSimpleExpr_correct symEnv value env assignment' v hmatch'
                                   hval
                               have hevalTermV' : evalTerm gconf assignment'
-                                  (simpleSymValToTerm v) (specs.map (·.f)) = Except.ok valueVal :=
+                                  (simpleSymValToTerm v) (macrosOf specs) = Except.ok valueVal :=
                                 evalTerm_simpleSymValToTerm gconf assignment' v valueVal
-                                  (specs.map (·.f)) hvmatch
+                                  (macrosOf specs) hvmatch
                               simp only [evalFormula, evalTerm, hevalTermV', Except.ok.injEq]
                                 at heval_f
                               have hffeq : assignment'.ff sconf.nextVarId = valueVal :=

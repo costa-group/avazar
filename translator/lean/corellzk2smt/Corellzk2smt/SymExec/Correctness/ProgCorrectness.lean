@@ -75,7 +75,7 @@ into what the conditional `TranslatesCorrectly` actually buys at the whole-progr
 
 4. `seExecFuncs_loop_correct`/`_correct` carry a *second* per-function fact (`hSpecC`) alongside
    the original generic `TranslatesCorrectly` one (`hHfc`): `hspec_retsShape`/`H_specCorrect`
-   (the pair `seFunc_correct` produces) restated against the *final* `specs.map (·.f)` list, using
+   (the pair `seFunc_correct` produces) restated against the *final* `macrosOf specs` list, using
    the same easy "these two names differ" lift `hHfc` already used (`H_specCorrect`'s formula is
    always a bare `.call` leaf, never the function body itself). This is what lets
    `seExecProg_call_correct` (the actual top-level theorem this file builds toward -- see its own
@@ -84,6 +84,12 @@ into what the conditional `TranslatesCorrectly` actually buys at the whole-progr
    `seExecProg_correct` (the old wrapper that only exposed `hHfc`) was deleted once
    `seExecProg_call_correct` made it fully redundant -- nothing called it, and everything it
    proved was either subsumed by `seExecFuncs_correct` or re-derived independently anyway.
+
+5. Functions declared with `func` are not translated: their spec has `evalProg ≠ none`, and no
+   macro in `macrosOf specs`. `hHfc` (calls are translated correctly) covers both kinds of
+   functions, for `func` by `seFuncCall_correct_of_evalProg` (`FuncCorrectness.lean`); `hSpecC`
+   (macros are correct) is only about specs with `evalProg = none`. `seExecFuncs_macros` says that
+   the macros are exactly those of the `def` functions.
 -/
 
 namespace Corellzk2smt.SymExec.Correctness.ProgCorrectness
@@ -137,48 +143,107 @@ theorem seFunc_f_name_eq {c : ZKConfig} (gconf : GlobalConfig c) (globals : Glob
                 subst h
                 rfl
 
+/-- One step of `seExecFuncs.loop`: a spec `fspec` is added for the function at the head, which is
+    either the result of `seFunc` (`def`), or the information needed to evaluate it (`func`). -/
+theorem seExecFuncs_loop_cons {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c)
+    (md : FuncMD) (name : FName) (params rets : List Param) (body : List (ComWithMD c))
+    (funcs : List (FuncWithMD c)) (specs : List (FuncSpec c)) (donePart : Prog c)
+    (newSpecs : List (FuncSpec c))
+    (h : seExecFuncs.loop gconf globals (FuncWithMD.mk md (Func.mk name params rets body) :: funcs)
+      specs donePart = Except.ok newSpecs) :
+    ∃ fspec : FuncSpec c, fspec.name = name ∧ fspec.f.name = name ∧ fspec.rets = rets ∧
+      seExecFuncs.loop gconf globals funcs (fspec :: specs)
+        (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) = Except.ok newSpecs ∧
+      ((md.no_sym_exec = false ∧ fspec.evalProg = none ∧
+          seFunc gconf globals specs (Func.mk name params rets body) = Except.ok fspec) ∨
+        (md.no_sym_exec = true ∧ fspec.evalProg =
+          some (globals, FuncWithMD.mk md (Func.mk name params rets body) :: donePart))) := by
+  simp only [seExecFuncs.loop] at h
+  cases hkind : md.no_sym_exec with
+  | true =>
+      simp only [hkind, ↓reduceIte] at h
+      exact ⟨_, rfl, rfl, rfl, h, Or.inr ⟨rfl, rfl⟩⟩
+  | false =>
+      simp only [hkind, Bool.false_eq_true, ↓reduceIte] at h
+      cases hseFunc_eq : seFunc gconf globals specs (Func.mk name params rets body) with
+      | error e => rw [hseFunc_eq] at h; simp at h
+      | ok fspec =>
+          simp only [hseFunc_eq] at h
+          obtain ⟨hname_eq, _, hrets_eq⟩ := seFunc_eq_shape gconf globals specs name params rets
+            body fspec hseFunc_eq
+          exact ⟨fspec, hname_eq,
+            seFunc_f_name_eq gconf globals specs name params rets body fspec hseFunc_eq, hrets_eq,
+            h, Or.inl ⟨rfl, seFunc_evalProg_none gconf globals specs _ fspec hseFunc_eq, rfl⟩⟩
+
 /-- `seExecFuncs.loop` only ever *prepends* newly-built specs onto its accumulator, never removing
     or reordering anything already there -- a purely structural fact about the recursion, needing
     no `WellShaped`/no-dup-names hypotheses at all. Used to relate a macro's own construction-time
     callee list (whatever `specs` was when the loop processed it) back to the *final* result: it's
     always a suffix of it, with the same functions in between untouched. -/
 theorem seExecFuncs_loop_specs_suffix {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c) :
-    ∀ (funcs : List (FuncWithMD c)) (specs newSpecs : List (FuncSpec c)),
-      seExecFuncs.loop gconf globals funcs specs = Except.ok newSpecs →
+    ∀ (funcs : List (FuncWithMD c)) (specs newSpecs : List (FuncSpec c)) (donePart : Prog c),
+      seExecFuncs.loop gconf globals funcs specs donePart = Except.ok newSpecs →
       ∃ built : List (FuncSpec c), newSpecs = built ++ specs ∧ built.length = funcs.length := by
   intro funcs
   induction funcs with
   | nil =>
-      intro specs newSpecs h
+      intro specs newSpecs donePart h
       simp only [seExecFuncs.loop] at h
       injection h with h
       exact ⟨[], by simp [h], rfl⟩
   | cons func funcs' ih =>
-      intro specs newSpecs h
-      obtain ⟨md, func⟩ := func
-      simp only [seExecFuncs.loop] at h
-      cases hseFunc_eq : seFunc gconf globals specs func with
-      | error e =>
-          rw [hseFunc_eq] at h
-          simp only [Bind.bind, Except.bind] at h
-          exact absurd h (by simp)
-      | ok fspec =>
-          rw [hseFunc_eq] at h
-          simp only [Bind.bind, Except.bind] at h
-          obtain ⟨built', hbuilt'_eq, hbuilt'_len⟩ := ih (fspec :: specs) newSpecs h
-          refine ⟨built' ++ [fspec], ?_, ?_⟩
-          · rw [hbuilt'_eq, List.append_assoc]; rfl
-          · simp [hbuilt'_len]
+      intro specs newSpecs donePart h
+      obtain ⟨md, name, params, rets, body⟩ := func
+      obtain ⟨fspec, _, _, _, h, _⟩ := seExecFuncs_loop_cons gconf globals md name params rets body
+        funcs' specs donePart newSpecs h
+      obtain ⟨built', hbuilt'_eq, hbuilt'_len⟩ := ih (fspec :: specs) newSpecs _ h
+      refine ⟨built' ++ [fspec], ?_, ?_⟩
+      · rw [hbuilt'_eq, List.append_assoc]; rfl
+      · simp [hbuilt'_len]
 
-/-- `seFunc_f_params_split_basic`'s fact, threaded through the whole loop: every spec ever built (either
-    already in `specs` when the loop starts, or newly minted along the way) has its macro's
+/-- Whether a function is translated to constraints (`def`) or not (`func`). -/
+def isTranslated {c : ZKConfig} (func : FuncWithMD c) : Bool :=
+  match func with
+  | .mk md _ => !md.no_sym_exec
+
+/-- The macros are exactly those of the functions that are translated to constraints. -/
+theorem seExecFuncs_loop_macros {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c) :
+    ∀ (funcs : List (FuncWithMD c)) (specs newSpecs : List (FuncSpec c)) (donePart : Prog c),
+      (macrosOf specs).map (·.name) = (donePart.filter isTranslated).map funcWithMDName →
+      seExecFuncs.loop gconf globals funcs specs donePart = Except.ok newSpecs →
+      (macrosOf newSpecs).map (·.name) =
+        ((funcs.reverse ++ donePart).filter isTranslated).map funcWithMDName := by
+  intro funcs
+  induction funcs with
+  | nil =>
+      intro specs newSpecs donePart hbase h
+      simp only [seExecFuncs.loop] at h
+      injection h with h
+      rw [← h]
+      exact hbase
+  | cons func funcs' ih =>
+      intro specs newSpecs donePart hbase h
+      obtain ⟨md, name, params, rets, body⟩ := func
+      obtain ⟨fspec, _, hfname, _, h, hkind⟩ := seExecFuncs_loop_cons gconf globals md name params
+        rets body funcs' specs donePart newSpecs h
+      rw [List.reverse_cons, List.append_assoc, List.singleton_append]
+      refine ih (fspec :: specs) newSpecs _ ?_ h
+      rcases hkind with ⟨hmd, hev, _⟩ | ⟨hmd, hev⟩
+      · rw [macrosOf_cons_none fspec specs hev, List.filter_cons_of_pos (by simp [isTranslated, hmd]),
+          List.map_cons, List.map_cons, hbase, hfname]
+        rfl
+      · rw [macrosOf_cons_some fspec specs _ hev,
+          List.filter_cons_of_neg (by simp [isTranslated, hmd]), hbase]
+
+/-- `seFunc_f_params_split_basic`'s fact, threaded through the whole loop: every spec ever built for a
+    translated function (either already in `specs` when the loop starts, or newly minted along the way) has its macro's
     `params : List Var` field split into a params range, a rets range, and an opaque aux list --
     a purely structural fact (no `WellShaped`/no-dup-names/`TranslatesCorrectly` involved at all),
     so it doesn't need to be threaded alongside `seExecFuncs_loop_correct`'s own induction --
     carrying it here, independently, avoids complicating that already-verified proof. -/
 theorem seExecFuncs_loop_params_split {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c) :
-    ∀ (funcs : List (FuncWithMD c)) (specs newSpecs : List (FuncSpec c)),
-      (∀ spec ∈ specs, ∃ (retsOffset : Nat) (auxVarsList : List Var),
+    ∀ (funcs : List (FuncWithMD c)) (specs newSpecs : List (FuncSpec c)) (donePart : Prog c),
+      (∀ spec ∈ specs, spec.evalProg = none → ∃ (retsOffset : Nat) (auxVarsList : List Var),
         spec.f.params =
           (List.range (totalParamSize spec.params)).map (fun i => Var.ffv i) ++
           (List.range (totalParamSize spec.rets)).map (fun i => Var.ffv (retsOffset + i)) ++
@@ -186,8 +251,8 @@ theorem seExecFuncs_loop_params_split {c : ZKConfig} (gconf : GlobalConfig c) (g
         (auxVarsList.filter isFFvVar).length = spec.numAuxFFVars ∧
         (auxVarsList.filter (fun v => !isFFvVar v)).length = spec.numAuxBoolVars ∧
         auxVarsList.Pairwise (fun a b => compare a b = .lt)) →
-      seExecFuncs.loop gconf globals funcs specs = Except.ok newSpecs →
-      ∀ spec ∈ newSpecs, ∃ (retsOffset : Nat) (auxVarsList : List Var),
+      seExecFuncs.loop gconf globals funcs specs donePart = Except.ok newSpecs →
+      ∀ spec ∈ newSpecs, spec.evalProg = none → ∃ (retsOffset : Nat) (auxVarsList : List Var),
         spec.f.params =
           (List.range (totalParamSize spec.params)).map (fun i => Var.ffv i) ++
           (List.range (totalParamSize spec.rets)).map (fun i => Var.ffv (retsOffset + i)) ++
@@ -198,40 +263,28 @@ theorem seExecFuncs_loop_params_split {c : ZKConfig} (gconf : GlobalConfig c) (g
   intro funcs
   induction funcs with
   | nil =>
-      intro specs newSpecs hbase h
+      intro specs newSpecs donePart hbase h
       simp only [seExecFuncs.loop] at h
       injection h with h
       rw [← h]
       exact hbase
   | cons func funcs' ih =>
-      intro specs newSpecs hbase h
+      intro specs newSpecs donePart hbase h
       obtain ⟨md, name, params, rets, body⟩ := func
-      simp only [seExecFuncs.loop] at h
-      cases hseFunc_eq : seFunc gconf globals specs (Func.mk name params rets body) with
-      | error e =>
-          rw [hseFunc_eq] at h
-          simp only [Bind.bind, Except.bind] at h
-          exact absurd h (by simp)
-      | ok fspec =>
-          rw [hseFunc_eq] at h
-          simp only [Bind.bind, Except.bind] at h
-          have hfspec_split := seFunc_f_params_split_basic gconf globals specs name params rets body fspec
+      obtain ⟨fspec, _, _, _, h, hkind⟩ := seExecFuncs_loop_cons gconf globals md name params rets
+        body funcs' specs donePart newSpecs h
+      refine ih (fspec :: specs) newSpecs _ ?_ h
+      intro spec hspec hev
+      rcases List.mem_cons.mp hspec with hspec | hspec
+      · subst hspec
+        rcases hkind with ⟨_, _, hseFunc_eq⟩ | ⟨_, hev'⟩
+        · obtain ⟨_, hparams_eq, hrets_eq⟩ := seFunc_eq_shape gconf globals specs name params rets
+            body spec hseFunc_eq
+          rw [hparams_eq, hrets_eq]
+          exact seFunc_f_params_split_basic gconf globals specs name params rets body spec
             hseFunc_eq
-          obtain ⟨hname_eq, hparams_eq, hrets_eq⟩ := seFunc_eq_shape gconf globals specs name params rets
-            body fspec hseFunc_eq
-          have hbase' : ∀ spec ∈ fspec :: specs, ∃ (retsOffset : Nat) (auxVarsList : List Var),
-              spec.f.params =
-                (List.range (totalParamSize spec.params)).map (fun i => Var.ffv i) ++
-                (List.range (totalParamSize spec.rets)).map (fun i => Var.ffv (retsOffset + i)) ++
-                auxVarsList ∧
-              (auxVarsList.filter isFFvVar).length = spec.numAuxFFVars ∧
-              (auxVarsList.filter (fun v => !isFFvVar v)).length = spec.numAuxBoolVars ∧
-              auxVarsList.Pairwise (fun a b => compare a b = .lt) := by
-            intro spec hspec
-            rcases List.mem_cons.mp hspec with hspec | hspec
-            · rw [hspec, hparams_eq, hrets_eq]; exact hfspec_split
-            · exact hbase spec hspec
-          exact ih (fspec :: specs) newSpecs hbase' h
+        · rw [hev] at hev'; exact absurd hev' (by simp)
+      · exact hbase spec hspec hev
 
 /-- `fetchFunc`'s search skips straight past a prepended function whose name doesn't match --
     the `FuncWithMD`/`Prog` mirror of `fetchFuncSpec_prepend_indep`/`fetchMacro_skip_ne`. -/
@@ -268,7 +321,13 @@ theorem seFuncCall_names_below {c : ZKConfig} (gconf : GlobalConfig c) (sconf : 
     (spec : CmdsSpec c)
     (hspec_eq : seFuncCall gconf sconf symEnv specs fname' args outs = Except.ok spec) :
     FormulaNamesBelow spec.f badName := by
-  simp only [seFuncCall] at hspec_eq
+  obtain ⟨_, _, ⟨_, hspec_eq⟩ | ⟨_, _, _, hspec_eq⟩⟩ :=
+    seFuncCall_ok gconf sconf symEnv specs fname' args outs spec hspec_eq
+  case inr =>
+    obtain ⟨_, _, _, _, _, _, _, _, _, rfl⟩ :=
+      seFuncCallConcrete_ok gconf sconf symEnv _ _ fname' _ args outs spec hspec_eq
+    trivial
+  simp only [seFuncCallSym] at hspec_eq
   cases hfs : fetchFuncSpec specs fname' with
   | error e => rw [hfs] at hspec_eq; simp at hspec_eq
   | ok fspec' =>
@@ -334,6 +393,26 @@ theorem TranslatesCorrectly_congr {c : ZKConfig} (gconf : GlobalConfig c) (sconf
   rw [hc, hs] at h
   exact h
 
+/-- Adding the spec of a function does not change the value of formulas that do not call it. -/
+theorem evalFormula_macrosOf_cons {c : ZKConfig} (gconf : GlobalConfig c)
+    (fspec_new : FuncSpec c) (specs : List (FuncSpec c))
+    (hne : ∀ spec ∈ specs, fspec_new.f.name ≠ spec.f.name)
+    (assign : Assignment c) (f : FFFormula c) (hnb : FormulaNamesBelow f fspec_new.f.name)
+    (v : Bool) :
+    evalFormula gconf assign f (macrosOf (fspec_new :: specs)) = Except.ok v ↔
+      evalFormula gconf assign f (macrosOf specs) = Except.ok v := by
+  cases hev : fspec_new.evalProg with
+  | some gp => rw [macrosOf_cons_some fspec_new specs gp hev]
+  | none =>
+      rw [macrosOf_cons_none fspec_new specs hev]
+      constructor
+      · exact evalFormula_names_below_indep gconf fspec_new.f (macrosOf specs) assign f v hnb
+      · exact evalFormula_prepend_indep gconf [fspec_new.f] assign f (macrosOf specs) v
+          (fun m hm m' hm' => by
+            simp only [List.mem_singleton] at hm
+            obtain ⟨spec', hspec'mem, _, hspec'eq⟩ := mem_macrosOf m' specs hm'
+            exact hspec'eq ▸ (hm ▸ hne spec' hspec'mem))
+
 /-- Conditional-form analogue of `SymExec.Correctness.TranslatesCorrectly_prepend`: if
     `concrete`/`symbolic` translate correctly (given success) against `specs`, they still do
     against `fspec_new :: specs`, given `fspec_new`'s name is disjoint from every spec already in
@@ -356,25 +435,17 @@ theorem TranslatesCorrectly_prepend {c : ZKConfig} (gconf : GlobalConfig c)
     hcomplete⟩ :=
     h symEnv hvarSetBelow hvalid spec hsym
   have hnb_spec := hnb symEnv spec hsym
-  have hmap : ((fspec_new :: specs).map (·.f) : List (FFMacro c)) =
-      fspec_new.f :: specs.map (·.f) := List.map_cons ..
   refine ⟨hin, hnext, hspecVars1, hspecVars2, houtVars1, houtVars2, hvalidBinRep, ?_, ?_⟩
   · intro env assignment hmatch env' hconcrete
     obtain ⟨assignment', hagreeFF, hagreeBool, hffout, hboolout, hformula, hmatch'⟩ :=
       hsound env assignment hmatch env' hconcrete
     refine ⟨assignment', hagreeFF, hagreeBool, hffout, hboolout, ?_, hmatch'⟩
-    rw [hmap]
-    exact evalFormula_prepend_indep gconf [fspec_new.f] assignment' spec.f (specs.map (·.f)) true
-      (fun m hm m' hm' => by
-        simp only [List.mem_singleton] at hm
-        obtain ⟨spec', hspec'mem, hspec'eq⟩ := List.mem_map.mp hm'
-        exact hspec'eq ▸ (hm ▸ hne spec' hspec'mem))
-      hformula
+    exact (evalFormula_macrosOf_cons gconf fspec_new specs hne assignment' spec.f hnb_spec
+      true).mpr hformula
   · intro env assignment hmatch assignment' hagreeFF hformula
-    rw [hmap] at hformula
-    exact hcomplete env assignment hmatch assignment'
-      hagreeFF (evalFormula_names_below_indep gconf fspec_new.f (specs.map (·.f)) assignment'
-        spec.f true hnb_spec hformula)
+    exact hcomplete env assignment hmatch assignment' hagreeFF
+      ((evalFormula_macrosOf_cons gconf fspec_new specs hne assignment' spec.f hnb_spec
+        true).mp hformula)
 
 /-- The core induction: `seExecFuncs`'s `loop`, generalized over an explicit `donePart` -- see
     `SymExec.ProgCorrectness.seExecFuncs_loop_correct`'s header for the invariant. `H_simple` is
@@ -400,6 +471,7 @@ theorem seExecFuncs_loop_correct {c : ZKConfig} (gconf : GlobalConfig c) (global
       (∀ (fname' : FName) (md' : FuncMD) (func' : Func c) (p'' : Prog c),
         fetchFunc donePart fname' = Except.ok (FuncWithMD.mk md' func', p'') →
         ∀ fspec' : FuncSpec c, fetchFuncSpec specs fname' = Except.ok fspec' →
+          fspec'.evalProg = none →
           (∃ (retsOffset : Nat) (auxVarsList : List Var),
             fspec'.f.params =
               (List.range (totalParamSize fspec'.params)).map (fun i => Var.ffv i) ++
@@ -425,7 +497,7 @@ theorem seExecFuncs_loop_correct {c : ZKConfig} (gconf : GlobalConfig c) (global
                     (flattenValuesParams argVals ++ flattenValuesParams retVals ++
                      auxFF.map (fun v => MacroCallParam.const (Const.ffc v)) ++
                      auxBool.map (fun v => MacroCallParam.const (Const.boolc v))))
-                  (specs.map (·.f)) = Except.ok true) ∧
+                  (macrosOf specs) = Except.ok true) ∧
             (∀ (retVals : List (Value c)) (auxFF : List (FF c)) (auxBool : List Bool),
               ValuesMatchParams retVals fspec'.rets →
               auxFF.length = fspec'.numAuxFFVars → auxBool.length = fspec'.numAuxBoolVars →
@@ -434,10 +506,10 @@ theorem seExecFuncs_loop_correct {c : ZKConfig} (gconf : GlobalConfig c) (global
                   (flattenValuesParams argVals ++ flattenValuesParams retVals ++
                    auxFF.map (fun v => MacroCallParam.const (Const.ffc v)) ++
                    auxBool.map (fun v => MacroCallParam.const (Const.boolc v))))
-                (specs.map (·.f)) = Except.ok true) →
+                (macrosOf specs) = Except.ok true) →
               evalFunCall gconf globals donePart fname' argVals = Except.ok retVals))) →
       ∀ (newSpecs : List (FuncSpec c)),
-        seExecFuncs.loop gconf globals funcs specs = Except.ok newSpecs →
+        seExecFuncs.loop gconf globals funcs specs donePart = Except.ok newSpecs →
         (∀ spec ∈ newSpecs, spec.f.name = spec.name) ∧
         newSpecs.map (·.name) = (funcs.reverse ++ donePart).map funcWithMDName ∧
         (∀ fname'' fspec', fetchFuncSpec newSpecs fname'' = Except.ok fspec' →
@@ -457,6 +529,7 @@ theorem seExecFuncs_loop_correct {c : ZKConfig} (gconf : GlobalConfig c) (global
           fetchFunc (funcs.reverse ++ donePart) fname' =
               Except.ok (FuncWithMD.mk md' func', p'') →
           ∀ fspec' : FuncSpec c, fetchFuncSpec newSpecs fname' = Except.ok fspec' →
+            fspec'.evalProg = none →
             (∃ (retsOffset : Nat) (auxVarsList : List Var),
               fspec'.f.params =
                 (List.range (totalParamSize fspec'.params)).map (fun i => Var.ffv i) ++
@@ -484,7 +557,7 @@ theorem seExecFuncs_loop_correct {c : ZKConfig} (gconf : GlobalConfig c) (global
                       (flattenValuesParams argVals ++ flattenValuesParams retVals ++
                        auxFF.map (fun v => MacroCallParam.const (Const.ffc v)) ++
                        auxBool.map (fun v => MacroCallParam.const (Const.boolc v))))
-                    (newSpecs.map (·.f)) = Except.ok true) ∧
+                    (macrosOf newSpecs) = Except.ok true) ∧
               (∀ (retVals : List (Value c)) (auxFF : List (FF c)) (auxBool : List Bool),
                 ValuesMatchParams retVals fspec'.rets →
                 auxFF.length = fspec'.numAuxFFVars → auxBool.length = fspec'.numAuxBoolVars →
@@ -493,7 +566,7 @@ theorem seExecFuncs_loop_correct {c : ZKConfig} (gconf : GlobalConfig c) (global
                     (flattenValuesParams argVals ++ flattenValuesParams retVals ++
                      auxFF.map (fun v => MacroCallParam.const (Const.ffc v)) ++
                      auxBool.map (fun v => MacroCallParam.const (Const.boolc v))))
-                  (newSpecs.map (·.f)) = Except.ok true) →
+                  (macrosOf newSpecs) = Except.ok true) →
                 evalFunCall gconf globals (funcs.reverse ++ donePart) fname' argVals =
                   Except.ok retVals))) := by
   intro funcs
@@ -520,263 +593,246 @@ theorem seExecFuncs_loop_correct {c : ZKConfig} (gconf : GlobalConfig c) (global
         hasDupFuncNames_append_right funcs'.reverse _ hnodup
       have hnodup_donePart : hasDupFuncNames donePart = false :=
         hasDupFuncNames_cons_tail _ _ hnodup_head
-      simp only [seExecFuncs.loop] at hloop_eq
-      cases hseFunc_eq : seFunc gconf globals specs (Func.mk name params rets body) with
-      | error e =>
-        rw [hseFunc_eq] at hloop_eq
-        simp only [Bind.bind, Except.bind] at hloop_eq
-        exact absurd hloop_eq (by simp)
-      | ok fspec =>
-        rw [hseFunc_eq] at hloop_eq
-        simp only [Bind.bind, Except.bind] at hloop_eq
-        have hBdisj : ∀ f ∈ donePart,
-            funcWithMDName f ≠ funcWithMDName (FuncWithMD.mk md (Func.mk name params rets body)) :=
-          hasDupFuncNames_cons_disjoint _ donePart hnodup_head
-        have hname_eq2 : funcWithMDName (FuncWithMD.mk md (Func.mk name params rets body)) =
-            name := rfl
-        rw [hname_eq2] at hBdisj
-        have hfname_eq : fspec.f.name = name :=
-          seFunc_f_name_eq gconf globals specs name params rets body fspec hseFunc_eq
-        obtain ⟨hname_eq, hparams_eq, hrets_eq⟩ := seFunc_eq_shape gconf globals specs name params rets
-          body fspec hseFunc_eq
-        have hspecs_wf' : ∀ spec ∈ fspec :: specs, spec.f.name = spec.name := by
-          intro spec hspec
-          rcases List.mem_cons.mp hspec with hspec | hspec
-          · rw [hspec, hfname_eq, hname_eq]
-          · exact hspecs_wf spec hspec
-        have hnames_corr' : (fspec :: specs).map (·.name) =
-            (FuncWithMD.mk md (Func.mk name params rets body) :: donePart).map funcWithMDName :=
-          by simp only [List.map_cons, hname_eq, funcWithMDName, hnames_corr]
-        have hne_specs : ∀ spec ∈ specs, fspec.f.name ≠ spec.f.name := by
-          intro spec hspec heq
-          have hspecname_mem : spec.name ∈ specs.map (·.name) := List.mem_map_of_mem hspec
-          rw [hnames_corr] at hspecname_mem
-          obtain ⟨f, hfmem, hfeq⟩ := List.mem_map.mp hspecname_mem
-          have hspec_wf := hspecs_wf spec hspec
-          apply hBdisj f hfmem
-          rw [hfeq, ← hspec_wf, ← heq, hfname_eq]
-        have hspecs_cover_here : ∀ fname'', fname'' ∈ specs.map (·.name) →
-            fname'' ∈ donePart.map funcWithMDName := fun _ h => hnames_corr ▸ h
-        have hrets_corr' : ∀ fname'' fspec', fetchFuncSpec (fspec :: specs) fname'' =
-              Except.ok fspec' →
-            ∀ md'' func p'', fetchFunc
-                (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) fname'' =
-                Except.ok (FuncWithMD.mk md'' func, p'') →
-              match func with | Func.mk _ _ rs _ => fspec'.rets.length = rs.length := by
-          intro fname'' fspec' hspec'_eq md'' func p'' hfetch'
-          simp only [fetchFunc] at hfetch'
-          by_cases hcase : name = fname''
-          · subst hcase
-            simp only [BEq.rfl, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at hfetch'
-            obtain ⟨hfeq, _hpeq⟩ := hfetch'
-            injection hfeq with _hmdeq hfunceq
-            rw [← hfunceq]
-            simp only []
-            have hfspec_eq : fetchFuncSpec (fspec :: specs) name = Except.ok fspec := by
-              simp [fetchFuncSpec, hname_eq]
-            have hfspec'_fspec : fspec' = fspec := by
-              have heqq := hspec'_eq.symm.trans hfspec_eq
-              injection heqq
-            rw [hfspec'_fspec]
-            exact congrArg List.length hrets_eq
-          · have hbeq : (name == fname'') = false := by simpa using hcase
-            simp only [hbeq, Bool.false_eq_true, ↓reduceIte] at hfetch'
-            have hspec'_eq_old : fetchFuncSpec specs fname'' = Except.ok fspec' := by
-              rwa [fetchFuncSpec_prepend_indep fspec specs fname'' (hname_eq ▸ hcase)] at hspec'_eq
-            exact hrets_corr fname'' fspec' hspec'_eq_old md'' func p'' hfetch'
-        -- H_funcCall for (thisFunc :: donePart) / (fspec :: specs)
-        have hHfc' : ∀ (sconf : SymExecConfig c) (ctx : FFFormula c) (fname' : FName)
-            (args : List (SimpleExpr c))
-            (outs : List VarID) (md' : FuncMD) (func'' : Func c) (p'' : Prog c),
-            fetchFunc (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) fname' =
-                Except.ok (FuncWithMD.mk md' func'', p'') →
-            (match func'' with | Func.mk _ _ rs _ => outs.length = rs.length) →
-            TranslatesCorrectly gconf sconf (fspec :: specs) ctx
-              (fun env => evalFuncCallCmd gconf globals
-                (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) fname' args outs
-                env)
-              (fun symEnv => seFuncCall gconf sconf symEnv (fspec :: specs) fname' args outs) := by
-          intro sconf ctx fname' args outs md'' func'' p'' hfetch houtlen
-          simp only [fetchFunc] at hfetch
-          by_cases hcase : name = fname'
-          · subst hcase
-            simp only [BEq.rfl, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at hfetch
-            obtain ⟨hfeq, hpeq⟩ := hfetch
-            injection hfeq with hmdeq hfunceq
-            exact seFuncCall_correct_via_seFunc gconf globals (FuncWithMD.mk md
-                (Func.mk name params rets body) :: donePart) specs sconf ctx name md
+      obtain ⟨fspec, hname_eq, hfname_eq, hrets_eq, hloop_eq, hkind⟩ :=
+        seExecFuncs_loop_cons gconf globals md name params rets body funcs' specs donePart newSpecs
+          hloop_eq
+      have hBdisj : ∀ f ∈ donePart,
+          funcWithMDName f ≠ funcWithMDName (FuncWithMD.mk md (Func.mk name params rets body)) :=
+        hasDupFuncNames_cons_disjoint _ donePart hnodup_head
+      have hname_eq2 : funcWithMDName (FuncWithMD.mk md (Func.mk name params rets body)) =
+          name := rfl
+      rw [hname_eq2] at hBdisj
+      have hspecs_wf' : ∀ spec ∈ fspec :: specs, spec.f.name = spec.name := by
+        intro spec hspec
+        rcases List.mem_cons.mp hspec with hspec | hspec
+        · rw [hspec, hfname_eq, hname_eq]
+        · exact hspecs_wf spec hspec
+      have hnames_corr' : (fspec :: specs).map (·.name) =
+          (FuncWithMD.mk md (Func.mk name params rets body) :: donePart).map funcWithMDName :=
+        by simp only [List.map_cons, hname_eq, funcWithMDName, hnames_corr]
+      have hne_specs : ∀ spec ∈ specs, fspec.f.name ≠ spec.f.name := by
+        intro spec hspec heq
+        have hspecname_mem : spec.name ∈ specs.map (·.name) := List.mem_map_of_mem hspec
+        rw [hnames_corr] at hspecname_mem
+        obtain ⟨f, hfmem, hfeq⟩ := List.mem_map.mp hspecname_mem
+        have hspec_wf := hspecs_wf spec hspec
+        apply hBdisj f hfmem
+        rw [hfeq, ← hspec_wf, ← heq, hfname_eq]
+      have hspecs_cover_here : ∀ fname'', fname'' ∈ specs.map (·.name) →
+          fname'' ∈ donePart.map funcWithMDName := fun _ h => hnames_corr ▸ h
+      have hrets_corr' : ∀ fname'' fspec', fetchFuncSpec (fspec :: specs) fname'' =
+            Except.ok fspec' →
+          ∀ md'' func p'', fetchFunc
+              (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) fname'' =
+              Except.ok (FuncWithMD.mk md'' func, p'') →
+            match func with | Func.mk _ _ rs _ => fspec'.rets.length = rs.length := by
+        intro fname'' fspec' hspec'_eq md'' func p'' hfetch'
+        simp only [fetchFunc] at hfetch'
+        by_cases hcase : name = fname''
+        · subst hcase
+          simp only [BEq.rfl, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at hfetch'
+          obtain ⟨hfeq, _hpeq⟩ := hfetch'
+          injection hfeq with _hmdeq hfunceq
+          rw [← hfunceq]
+          simp only []
+          have hfspec_eq : fetchFuncSpec (fspec :: specs) name = Except.ok fspec := by
+            simp [fetchFuncSpec, hname_eq]
+          have hfspec'_fspec : fspec' = fspec := by
+            have heqq := hspec'_eq.symm.trans hfspec_eq
+            injection heqq
+          rw [hfspec'_fspec]
+          exact congrArg List.length hrets_eq
+        · have hbeq : (name == fname'') = false := by simpa using hcase
+          simp only [hbeq, Bool.false_eq_true, ↓reduceIte] at hfetch'
+          have hspec'_eq_old : fetchFuncSpec specs fname'' = Except.ok fspec' := by
+            rwa [fetchFuncSpec_prepend_indep fspec specs fname'' (hname_eq ▸ hcase)] at hspec'_eq
+          exact hrets_corr fname'' fspec' hspec'_eq_old md'' func p'' hfetch'
+      -- H_funcCall for (thisFunc :: donePart) / (fspec :: specs)
+      have hHfc' : ∀ (sconf : SymExecConfig c) (ctx : FFFormula c) (fname' : FName)
+          (args : List (SimpleExpr c))
+          (outs : List VarID) (md' : FuncMD) (func'' : Func c) (p'' : Prog c),
+          fetchFunc (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) fname' =
+              Except.ok (FuncWithMD.mk md' func'', p'') →
+          (match func'' with | Func.mk _ _ rs _ => outs.length = rs.length) →
+          TranslatesCorrectly gconf sconf (fspec :: specs) ctx
+            (fun env => evalFuncCallCmd gconf globals
+              (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) fname' args outs
+              env)
+            (fun symEnv => seFuncCall gconf sconf symEnv (fspec :: specs) fname' args outs) := by
+        intro sconf ctx fname' args outs md'' func'' p'' hfetch houtlen
+        simp only [fetchFunc] at hfetch
+        by_cases hcase : name = fname'
+        · subst hcase
+          simp only [BEq.rfl, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at hfetch
+          obtain ⟨hfeq, hpeq⟩ := hfetch
+          injection hfeq with hmdeq hfunceq
+          rcases hkind with ⟨_, _, hseFunc_eq⟩ | ⟨_, hev⟩
+          case inr =>
+            exact seFuncCall_correct_of_evalProg gconf globals _ (fspec :: specs) sconf ctx name
+              args outs fspec (by simp [fetchFuncSpec, hname_eq]) hev
+          exact seFuncCall_correct_via_seFunc gconf globals (FuncWithMD.mk md
+              (Func.mk name params rets body) :: donePart) specs sconf ctx name md
+            (Func.mk name params rets body) donePart
+            (by simp only [fetchFunc, BEq.rfl, ↓reduceIte])
+            hnodup_head
+            (H_simple_holds gconf specs) hHfc (H_simple_domain_holds gconf specs)
+            (H_simple_names_below_holds gconf specs) hspecs_cover_here hrets_corr hspecs_wf
+            fspec hseFunc_eq args outs
+        · have hbeq : (name == fname') = false := by simpa using hcase
+          simp only [hbeq, Bool.false_eq_true, ↓reduceIte] at hfetch
+          have hspec_old := hHfc sconf ctx fname' args outs md'' func'' p'' hfetch houtlen
+          have hnb : ∀ (symEnv : SymEnv c) (spec : CmdsSpec c),
+              seFuncCall gconf sconf symEnv specs fname' args outs = Except.ok spec →
+              FormulaNamesBelow spec.f fspec.f.name :=
+            fun symEnv spec heq =>
+              seFuncCall_names_below gconf sconf symEnv specs fname' args outs fspec.f.name
+                (by rw [hfname_eq]; exact hcase) hspecs_wf spec heq
+          have hlifted := TranslatesCorrectly_prepend gconf sconf specs ctx fspec hne_specs _ _
+            hnb hspec_old
+          apply TranslatesCorrectly_congr gconf sconf (fspec :: specs) ctx _ _ _ _ ?_ ?_ hlifted
+          · intro env
+            simp only [evalFuncCallCmd]
+            cases evalSimpleExprsToValue env args with
+            | error e => rfl
+            | ok argVals =>
+                simp only []
+                rw [evalFunCall_congr gconf globals
+                  (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) donePart
+                  fname' (fetchFunc_skip_ne (FuncWithMD.mk md (Func.mk name params rets body))
+                    donePart fname' (by rw [hname_eq2]; exact hcase))
+                  hnodup_head hnodup_donePart argVals]
+          · intro symEnv
+            exact (seFuncCall_prepend_indep gconf sconf symEnv fspec specs fname' args outs
+              (by rw [hname_eq]; exact hcase)).symm
+      -- H_specCorrect for (thisFunc :: donePart) / (fspec :: specs) -- mirrors `hHfc'` above,
+      -- except the fact being carried is per-*function* (`fetchFuncSpec`), not per-*call-site*,
+      -- and its formula is always a bare `.call fspec'.f.name` leaf, so lifting it past the
+      -- newly-prepended `fspec.f` is direct (`evalFormula_prepend_indep`/
+      -- `evalFormula_names_below_indep`), reusing exactly `hne_specs` -- no need for
+      -- `seFunc_correct`'s own `FormulaNamesBelow fspec.f.body` fact at all.
+      have hSpecC' : ∀ (fname' : FName) (md' : FuncMD) (func'' : Func c) (p'' : Prog c),
+          fetchFunc (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) fname' =
+              Except.ok (FuncWithMD.mk md' func'', p'') →
+          ∀ fspec' : FuncSpec c, fetchFuncSpec (fspec :: specs) fname' = Except.ok fspec' →
+            fspec'.evalProg = none →
+            (∃ (retsOffset : Nat) (auxVarsList : List Var),
+              fspec'.f.params =
+                (List.range (totalParamSize fspec'.params)).map (fun i => Var.ffv i) ++
+                (List.range (totalParamSize fspec'.rets)).map
+                  (fun i => Var.ffv (retsOffset + i)) ++
+                auxVarsList ∧
+              totalParamSize fspec'.params ≤ retsOffset ∧
+              (auxVarsList.filter isFFvVar).length = fspec'.numAuxFFVars ∧
+              (auxVarsList.filter (fun v => !isFFvVar v)).length = fspec'.numAuxBoolVars ∧
+              auxVarsList.Pairwise (fun a b => compare a b = .lt) ∧
+              (∀ v ∈ auxVarsList, ∀ n, v = Var.ffv n →
+                ¬(n < totalParamSize fspec'.params) ∧
+                ¬(retsOffset ≤ n ∧ n < retsOffset + totalParamSize fspec'.rets))) ∧
+            (∀ argVals, ValuesMatchParams argVals fspec'.params → ∀ outVals,
+              evalFunCall gconf globals
+                (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) fname' argVals =
+                Except.ok outVals →
+              ValuesMatchParams outVals fspec'.rets) ∧
+            (∀ argVals, ValuesMatchParams argVals fspec'.params →
+              (∀ retVals,
+                evalFunCall gconf globals
+                  (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) fname' argVals =
+                  Except.ok retVals →
+                ValuesMatchParams retVals fspec'.rets ∧
+                ∃ (auxFF : List (FF c)) (auxBool : List Bool),
+                  auxFF.length = fspec'.numAuxFFVars ∧ auxBool.length = fspec'.numAuxBoolVars ∧
+                  ∀ assign, evalFormula gconf assign
+                    (FFFormula.call fspec'.f.name
+                      (flattenValuesParams argVals ++ flattenValuesParams retVals ++
+                       auxFF.map (fun v => MacroCallParam.const (Const.ffc v)) ++
+                       auxBool.map (fun v => MacroCallParam.const (Const.boolc v))))
+                    (macrosOf (fspec :: specs)) = Except.ok true) ∧
+              (∀ (retVals : List (Value c)) (auxFF : List (FF c)) (auxBool : List Bool),
+                ValuesMatchParams retVals fspec'.rets →
+                auxFF.length = fspec'.numAuxFFVars → auxBool.length = fspec'.numAuxBoolVars →
+                (∀ assign, evalFormula gconf assign
+                  (FFFormula.call fspec'.f.name
+                    (flattenValuesParams argVals ++ flattenValuesParams retVals ++
+                     auxFF.map (fun v => MacroCallParam.const (Const.ffc v)) ++
+                     auxBool.map (fun v => MacroCallParam.const (Const.boolc v))))
+                  (macrosOf (fspec :: specs)) = Except.ok true) →
+                evalFunCall gconf globals
+                  (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) fname' argVals =
+                  Except.ok retVals)) := by
+        intro fname' md'' func'' p'' hfetch fspec' hspec'_eq hev'
+        simp only [fetchFunc] at hfetch
+        by_cases hcase : name = fname'
+        · subst hcase
+          have hfspec_eq : fetchFuncSpec (fspec :: specs) name = Except.ok fspec := by
+            simp [fetchFuncSpec, hname_eq]
+          have hfspec'_fspec : fspec' = fspec := by
+            have heqq := hspec'_eq.symm.trans hfspec_eq
+            injection heqq
+          rw [hfspec'_fspec] at hev' ⊢
+          rcases hkind with ⟨_, _, hseFunc_eq⟩ | ⟨_, hev⟩
+          case inr => rw [hev'] at hev; exact absurd hev (by simp)
+          have hparams_split_new :=
+            seFunc_f_params_split gconf globals
+              (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) specs name md
               (Func.mk name params rets body) donePart
               (by simp only [fetchFunc, BEq.rfl, ↓reduceIte])
-              hnodup_head
               (H_simple_holds gconf specs) hHfc (H_simple_domain_holds gconf specs)
-              (H_simple_names_below_holds gconf specs) hspecs_cover_here hrets_corr hspecs_wf
-              fspec hseFunc_eq args outs
-          · have hbeq : (name == fname') = false := by simpa using hcase
-            simp only [hbeq, Bool.false_eq_true, ↓reduceIte] at hfetch
-            have hspec_old := hHfc sconf ctx fname' args outs md'' func'' p'' hfetch houtlen
-            have hnb : ∀ (symEnv : SymEnv c) (spec : CmdsSpec c),
-                seFuncCall gconf sconf symEnv specs fname' args outs = Except.ok spec →
-                FormulaNamesBelow spec.f fspec.f.name :=
-              fun symEnv spec heq =>
-                seFuncCall_names_below gconf sconf symEnv specs fname' args outs fspec.f.name
-                  (by rw [hfname_eq]; exact hcase) hspecs_wf spec heq
-            have hlifted := TranslatesCorrectly_prepend gconf sconf specs ctx fspec hne_specs _ _
-              hnb hspec_old
-            apply TranslatesCorrectly_congr gconf sconf (fspec :: specs) ctx _ _ _ _ ?_ ?_ hlifted
-            · intro env
-              simp only [evalFuncCallCmd]
-              cases evalSimpleExprsToValue env args with
-              | error e => rfl
-              | ok argVals =>
-                  simp only []
-                  rw [evalFunCall_congr gconf globals
-                    (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) donePart
-                    fname' (fetchFunc_skip_ne (FuncWithMD.mk md (Func.mk name params rets body))
-                      donePart fname' (by rw [hname_eq2]; exact hcase))
-                    hnodup_head hnodup_donePart argVals]
-            · intro symEnv
-              exact (seFuncCall_prepend_indep gconf sconf symEnv fspec specs fname' args outs
-                (by rw [hname_eq]; exact hcase)).symm
-        -- H_specCorrect for (thisFunc :: donePart) / (fspec :: specs) -- mirrors `hHfc'` above,
-        -- except the fact being carried is per-*function* (`fetchFuncSpec`), not per-*call-site*,
-        -- and its formula is always a bare `.call fspec'.f.name` leaf, so lifting it past the
-        -- newly-prepended `fspec.f` is direct (`evalFormula_prepend_indep`/
-        -- `evalFormula_names_below_indep`), reusing exactly `hne_specs` -- no need for
-        -- `seFunc_correct`'s own `FormulaNamesBelow fspec.f.body` fact at all.
-        have hSpecC' : ∀ (fname' : FName) (md' : FuncMD) (func'' : Func c) (p'' : Prog c),
-            fetchFunc (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) fname' =
-                Except.ok (FuncWithMD.mk md' func'', p'') →
-            ∀ fspec' : FuncSpec c, fetchFuncSpec (fspec :: specs) fname' = Except.ok fspec' →
-              (∃ (retsOffset : Nat) (auxVarsList : List Var),
-                fspec'.f.params =
-                  (List.range (totalParamSize fspec'.params)).map (fun i => Var.ffv i) ++
-                  (List.range (totalParamSize fspec'.rets)).map
-                    (fun i => Var.ffv (retsOffset + i)) ++
-                  auxVarsList ∧
-                totalParamSize fspec'.params ≤ retsOffset ∧
-                (auxVarsList.filter isFFvVar).length = fspec'.numAuxFFVars ∧
-                (auxVarsList.filter (fun v => !isFFvVar v)).length = fspec'.numAuxBoolVars ∧
-                auxVarsList.Pairwise (fun a b => compare a b = .lt) ∧
-                (∀ v ∈ auxVarsList, ∀ n, v = Var.ffv n →
-                  ¬(n < totalParamSize fspec'.params) ∧
-                  ¬(retsOffset ≤ n ∧ n < retsOffset + totalParamSize fspec'.rets))) ∧
-              (∀ argVals, ValuesMatchParams argVals fspec'.params → ∀ outVals,
-                evalFunCall gconf globals
-                  (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) fname' argVals =
-                  Except.ok outVals →
-                ValuesMatchParams outVals fspec'.rets) ∧
-              (∀ argVals, ValuesMatchParams argVals fspec'.params →
-                (∀ retVals,
-                  evalFunCall gconf globals
-                    (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) fname' argVals =
-                    Except.ok retVals →
-                  ValuesMatchParams retVals fspec'.rets ∧
-                  ∃ (auxFF : List (FF c)) (auxBool : List Bool),
-                    auxFF.length = fspec'.numAuxFFVars ∧ auxBool.length = fspec'.numAuxBoolVars ∧
-                    ∀ assign, evalFormula gconf assign
-                      (FFFormula.call fspec'.f.name
-                        (flattenValuesParams argVals ++ flattenValuesParams retVals ++
-                         auxFF.map (fun v => MacroCallParam.const (Const.ffc v)) ++
-                         auxBool.map (fun v => MacroCallParam.const (Const.boolc v))))
-                      ((fspec :: specs).map (·.f)) = Except.ok true) ∧
-                (∀ (retVals : List (Value c)) (auxFF : List (FF c)) (auxBool : List Bool),
-                  ValuesMatchParams retVals fspec'.rets →
-                  auxFF.length = fspec'.numAuxFFVars → auxBool.length = fspec'.numAuxBoolVars →
-                  (∀ assign, evalFormula gconf assign
-                    (FFFormula.call fspec'.f.name
-                      (flattenValuesParams argVals ++ flattenValuesParams retVals ++
-                       auxFF.map (fun v => MacroCallParam.const (Const.ffc v)) ++
-                       auxBool.map (fun v => MacroCallParam.const (Const.boolc v))))
-                    ((fspec :: specs).map (·.f)) = Except.ok true) →
-                  evalFunCall gconf globals
-                    (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) fname' argVals =
-                    Except.ok retVals)) := by
-          intro fname' md'' func'' p'' hfetch fspec' hspec'_eq
-          simp only [fetchFunc] at hfetch
-          by_cases hcase : name = fname'
-          · subst hcase
-            have hfspec_eq : fetchFuncSpec (fspec :: specs) name = Except.ok fspec := by
-              simp [fetchFuncSpec, hname_eq]
-            have hfspec'_fspec : fspec' = fspec := by
-              have heqq := hspec'_eq.symm.trans hfspec_eq
-              injection heqq
-            rw [hfspec'_fspec]
-            have hparams_split_new :=
-              seFunc_f_params_split gconf globals
-                (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) specs name md
-                (Func.mk name params rets body) donePart
-                (by simp only [fetchFunc, BEq.rfl, ↓reduceIte])
-                (H_simple_holds gconf specs) hHfc (H_simple_domain_holds gconf specs)
-                hspecs_cover_here hrets_corr fspec hseFunc_eq
-            obtain ⟨hspec_retsShape, _hnamesBelow, H_specCorrect⟩ :=
-              seFunc_correct gconf globals (FuncWithMD.mk md (Func.mk name params rets body) :: donePart)
-                specs name md (Func.mk name params rets body) donePart
-                (by simp only [fetchFunc, BEq.rfl, ↓reduceIte])
-                hnodup_head (H_simple_holds gconf specs) hHfc (H_simple_domain_holds gconf specs)
-                (H_simple_names_below_holds gconf specs) hspecs_cover_here hrets_corr
-                hspecs_wf fspec hseFunc_eq
-            refine ⟨hparams_split_new, hspec_retsShape, ?_⟩
-            simpa only [List.map_cons] using H_specCorrect
-          · have hbeq : (name == fname') = false := by simpa using hcase
-            simp only [hbeq, Bool.false_eq_true, ↓reduceIte] at hfetch
-            have hspec'_eq_old : fetchFuncSpec specs fname' = Except.ok fspec' := by
-              rwa [fetchFuncSpec_prepend_indep fspec specs fname' (hname_eq ▸ hcase)] at hspec'_eq
-            obtain ⟨hparams_split_old, hspec_retsShape_old, H_specCorrect_old⟩ :=
-              hSpecC fname' md'' func'' p'' hfetch fspec' hspec'_eq_old
-            have hfspec'_mem : fspec' ∈ specs :=
-              (fetchFuncSpec_sound specs fname' fspec' hspec'_eq_old).2
-            have hne_call : fspec.f.name ≠ fspec'.f.name := hne_specs fspec' hfspec'_mem
-            have hcongr : ∀ (argVals : List (Value c)),
-                evalFunCall gconf globals
-                  (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) fname' argVals =
-                  evalFunCall gconf globals donePart fname' argVals := fun argVals =>
-              evalFunCall_congr gconf globals
-                (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) donePart fname'
-                (fetchFunc_skip_ne (FuncWithMD.mk md (Func.mk name params rets body)) donePart
-                  fname' (by rw [hname_eq2]; exact hcase))
-                hnodup_head hnodup_donePart argVals
-            refine ⟨hparams_split_old, ?_, ?_⟩
-            · intro argVals hargVals outVals hev
+              hspecs_cover_here hrets_corr fspec hseFunc_eq
+          obtain ⟨hspec_retsShape, _hnamesBelow, H_specCorrect⟩ :=
+            seFunc_correct gconf globals (FuncWithMD.mk md (Func.mk name params rets body) :: donePart)
+              specs name md (Func.mk name params rets body) donePart
+              (by simp only [fetchFunc, BEq.rfl, ↓reduceIte])
+              hnodup_head (H_simple_holds gconf specs) hHfc (H_simple_domain_holds gconf specs)
+              (H_simple_names_below_holds gconf specs) hspecs_cover_here hrets_corr
+              hspecs_wf fspec hseFunc_eq
+          refine ⟨hparams_split_new, hspec_retsShape, ?_⟩
+          simpa only [macrosOf_cons_none fspec specs hev'] using H_specCorrect
+        · have hbeq : (name == fname') = false := by simpa using hcase
+          simp only [hbeq, Bool.false_eq_true, ↓reduceIte] at hfetch
+          have hspec'_eq_old : fetchFuncSpec specs fname' = Except.ok fspec' := by
+            rwa [fetchFuncSpec_prepend_indep fspec specs fname' (hname_eq ▸ hcase)] at hspec'_eq
+          obtain ⟨hparams_split_old, hspec_retsShape_old, H_specCorrect_old⟩ :=
+            hSpecC fname' md'' func'' p'' hfetch fspec' hspec'_eq_old hev'
+          have hfspec'_mem : fspec' ∈ specs :=
+            (fetchFuncSpec_sound specs fname' fspec' hspec'_eq_old).2
+          have hne_call : fspec.f.name ≠ fspec'.f.name := hne_specs fspec' hfspec'_mem
+          have hcongr : ∀ (argVals : List (Value c)),
+              evalFunCall gconf globals
+                (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) fname' argVals =
+                evalFunCall gconf globals donePart fname' argVals := fun argVals =>
+            evalFunCall_congr gconf globals
+              (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) donePart fname'
+              (fetchFunc_skip_ne (FuncWithMD.mk md (Func.mk name params rets body)) donePart
+                fname' (by rw [hname_eq2]; exact hcase))
+              hnodup_head hnodup_donePart argVals
+          have hlift : ∀ (assign : Assignment c) (mcps : List (MacroCallParam c)),
+              evalFormula gconf assign (FFFormula.call fspec'.f.name mcps)
+                  (macrosOf (fspec :: specs)) = Except.ok true ↔
+                evalFormula gconf assign (FFFormula.call fspec'.f.name mcps)
+                  (macrosOf specs) = Except.ok true := fun assign mcps =>
+            evalFormula_macrosOf_cons gconf fspec specs hne_specs assign _
+              (by simp only [FormulaNamesBelow]; exact fun heq => hne_call heq.symm) true
+          refine ⟨hparams_split_old, ?_, ?_⟩
+          · intro argVals hargVals outVals hev
+            rw [hcongr argVals] at hev
+            exact hspec_retsShape_old argVals hargVals outVals hev
+          · intro argVals hargVals
+            obtain ⟨hforward_old, hbackward_old⟩ := H_specCorrect_old argVals hargVals
+            refine ⟨?_, ?_⟩
+            · intro retVals hev
               rw [hcongr argVals] at hev
-              exact hspec_retsShape_old argVals hargVals outVals hev
-            · intro argVals hargVals
-              obtain ⟨hforward_old, hbackward_old⟩ := H_specCorrect_old argVals hargVals
-              refine ⟨?_, ?_⟩
-              · intro retVals hev
-                rw [hcongr argVals] at hev
-                obtain ⟨hshape, auxFF, auxBool, hauxFF_len, hauxBool_len, hformula⟩ :=
-                  hforward_old retVals hev
-                refine ⟨hshape, auxFF, auxBool, hauxFF_len, hauxBool_len, ?_⟩
-                intro assign
-                rw [List.map_cons]
-                exact evalFormula_prepend_indep gconf [fspec.f] assign _ (specs.map (·.f)) true
-                  (fun m hm m' hm' => by
-                    simp only [List.mem_singleton] at hm
-                    subst hm
-                    obtain ⟨spec, hspec_mem, hspec_eq2⟩ := List.mem_map.mp hm'
-                    rw [← hspec_eq2]
-                    exact hne_specs spec hspec_mem)
-                  (hformula assign)
-              · intro retVals auxFF auxBool hshape hauxFF_len hauxBool_len hformula_big
-                rw [hcongr argVals]
-                refine hbackward_old retVals auxFF auxBool hshape hauxFF_len hauxBool_len ?_
-                intro assign
-                have hbig := hformula_big assign
-                rw [List.map_cons] at hbig
-                have hnb : FormulaNamesBelow
-                    (FFFormula.call fspec'.f.name
-                      (flattenValuesParams argVals ++ flattenValuesParams retVals ++
-                       auxFF.map (fun v => MacroCallParam.const (Const.ffc v)) ++
-                       auxBool.map (fun v => MacroCallParam.const (Const.boolc v))))
-                    fspec.f.name := by
-                  simp only [FormulaNamesBelow]
-                  exact fun heq => hne_call heq.symm
-                exact evalFormula_names_below_indep gconf fspec.f (specs.map (·.f)) assign _ true
-                  hnb hbig
-        obtain ⟨hnewSpecs_wf, hnewSpecs_names, hnewSpecs_rets, hnewSpecs_Hfc, hnewSpecs_SpecC⟩ :=
-          ih (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) (fspec :: specs)
-            hnodup hspecs_wf' hnames_corr' hrets_corr' hHfc' hSpecC' newSpecs hloop_eq
-        exact ⟨hnewSpecs_wf, hnewSpecs_names, hnewSpecs_rets, hnewSpecs_Hfc, hnewSpecs_SpecC⟩
+              obtain ⟨hshape, auxFF, auxBool, hauxFF_len, hauxBool_len, hformula⟩ :=
+                hforward_old retVals hev
+              exact ⟨hshape, auxFF, auxBool, hauxFF_len, hauxBool_len,
+                fun assign => (hlift assign _).mpr (hformula assign)⟩
+            · intro retVals auxFF auxBool hshape hauxFF_len hauxBool_len hformula_big
+              rw [hcongr argVals]
+              exact hbackward_old retVals auxFF auxBool hshape hauxFF_len hauxBool_len
+                (fun assign => (hlift assign _).mp (hformula_big assign))
+      obtain ⟨hnewSpecs_wf, hnewSpecs_names, hnewSpecs_rets, hnewSpecs_Hfc, hnewSpecs_SpecC⟩ :=
+        ih (FuncWithMD.mk md (Func.mk name params rets body) :: donePart) (fspec :: specs)
+          hnodup hspecs_wf' hnames_corr' hrets_corr' hHfc' hSpecC' newSpecs hloop_eq
+      exact ⟨hnewSpecs_wf, hnewSpecs_names, hnewSpecs_rets, hnewSpecs_Hfc, hnewSpecs_SpecC⟩
 
 -- ---------------------------------------------------------------------------
 -- Whole-program wrappers: `seExecFuncs`/`seExecProg`
@@ -804,6 +860,7 @@ theorem seExecFuncs_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : G
     (∀ (fname' : FName) (md' : FuncMD) (func' : Func c) (p'' : Prog c),
       fetchFunc p fname' = Except.ok (FuncWithMD.mk md' func', p'') →
       ∀ fspec' : FuncSpec c, fetchFuncSpec specs fname' = Except.ok fspec' →
+        fspec'.evalProg = none →
         (∃ (retsOffset : Nat) (auxVarsList : List Var),
           fspec'.f.params =
             (List.range (totalParamSize fspec'.params)).map (fun i => Var.ffv i) ++
@@ -829,7 +886,7 @@ theorem seExecFuncs_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : G
                   (flattenValuesParams argVals ++ flattenValuesParams retVals ++
                    auxFF.map (fun v => MacroCallParam.const (Const.ffc v)) ++
                    auxBool.map (fun v => MacroCallParam.const (Const.boolc v))))
-                (specs.map (·.f)) = Except.ok true) ∧
+                (macrosOf specs) = Except.ok true) ∧
           (∀ (retVals : List (Value c)) (auxFF : List (FF c)) (auxBool : List Bool),
             ValuesMatchParams retVals fspec'.rets →
             auxFF.length = fspec'.numAuxFFVars → auxBool.length = fspec'.numAuxBoolVars →
@@ -838,13 +895,13 @@ theorem seExecFuncs_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : G
                 (flattenValuesParams argVals ++ flattenValuesParams retVals ++
                  auxFF.map (fun v => MacroCallParam.const (Const.ffc v)) ++
                  auxBool.map (fun v => MacroCallParam.const (Const.boolc v))))
-              (specs.map (·.f)) = Except.ok true) →
+              (macrosOf specs) = Except.ok true) →
             evalFunCall gconf globals p fname' argVals = Except.ok retVals))) := by
   have hnodup : hasDupFuncNames p = false := by
     cases h : hasDupFuncNames p with
     | true => simp [seExecFuncs, h] at hspecs_eq
     | false => rfl
-  have hloop_eq : seExecFuncs.loop gconf globals p.reverse [] = Except.ok specs := by
+  have hloop_eq : seExecFuncs.loop gconf globals p.reverse [] [] = Except.ok specs := by
     simp only [seExecFuncs, hnodup, Bool.false_eq_true, if_false] at hspecs_eq
     exact hspecs_eq
   have hnodup' : hasDupFuncNames (p.reverse.reverse ++ ([] : Prog c)) = false := by
@@ -871,6 +928,7 @@ theorem seExecFuncs_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : G
   have hSpecC0 : ∀ (fname' : FName) (md' : FuncMD) (func' : Func c) (p'' : Prog c),
       fetchFunc ([] : Prog c) fname' = Except.ok (FuncWithMD.mk md' func', p'') →
       ∀ fspec' : FuncSpec c, fetchFuncSpec ([] : List (FuncSpec c)) fname' = Except.ok fspec' →
+        fspec'.evalProg = none →
         (∃ (retsOffset : Nat) (auxVarsList : List Var),
           fspec'.f.params =
             (List.range (totalParamSize fspec'.params)).map (fun i => Var.ffv i) ++
@@ -896,7 +954,7 @@ theorem seExecFuncs_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : G
                   (flattenValuesParams argVals ++ flattenValuesParams retVals ++
                    auxFF.map (fun v => MacroCallParam.const (Const.ffc v)) ++
                    auxBool.map (fun v => MacroCallParam.const (Const.boolc v))))
-                (([] : List (FuncSpec c)).map (·.f)) = Except.ok true) ∧
+                (macrosOf ([] : List (FuncSpec c))) = Except.ok true) ∧
           (∀ (retVals : List (Value c)) (auxFF : List (FF c)) (auxBool : List Bool),
             ValuesMatchParams retVals fspec'.rets →
             auxFF.length = fspec'.numAuxFFVars → auxBool.length = fspec'.numAuxBoolVars →
@@ -905,9 +963,9 @@ theorem seExecFuncs_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : G
                 (flattenValuesParams argVals ++ flattenValuesParams retVals ++
                  auxFF.map (fun v => MacroCallParam.const (Const.ffc v)) ++
                  auxBool.map (fun v => MacroCallParam.const (Const.boolc v))))
-              (([] : List (FuncSpec c)).map (·.f)) = Except.ok true) →
+              (macrosOf ([] : List (FuncSpec c))) = Except.ok true) →
             evalFunCall gconf globals ([] : Prog c) fname' argVals = Except.ok retVals)) :=
-    fun _ fname' _ _ hfetch _ _ => absurd hfetch (by simp [fetchFunc])
+    fun _ fname' _ _ hfetch _ _ _ => absurd hfetch (by simp [fetchFunc])
   obtain ⟨hspecs_wf, hnames_corr, _hrets_corr, hHfc, hSpecC⟩ := seExecFuncs_loop_correct gconf globals
     p.reverse [] [] hnodup' hspecs_wf0 hnames_corr0 hrets_corr0 hHfc0 hSpecC0 specs hloop_eq
   have hp_eq : p.reverse.reverse ++ ([] : Prog c) = p := by simp
@@ -918,11 +976,43 @@ theorem seExecFuncs_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : G
         Except.ok (FuncWithMD.mk md' func', p'') := by rw [hp_eq]; exact hfetch
     have := hHfc sconf ctx fname' args outs md' func' p'' hfetch' houtlen
     simpa [hp_eq] using this
-  · intro fname' md' func' p'' hfetch fspec' hspec'_eq
+  · intro fname' md' func' p'' hfetch fspec' hspec'_eq hev'
     have hfetch' : fetchFunc (p.reverse.reverse ++ ([] : Prog c)) fname' =
         Except.ok (FuncWithMD.mk md' func', p'') := by rw [hp_eq]; exact hfetch
-    have := hSpecC fname' md' func' p'' hfetch' fspec' hspec'_eq
+    have := hSpecC fname' md' func' p'' hfetch' fspec' hspec'_eq hev'
     simpa [hp_eq] using this
+
+/-- The macros generated for a program are exactly those of its `def` functions, in order. -/
+theorem seExecFuncs_macros {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c)
+    (p : Prog c) (specs : List (FuncSpec c))
+    (h : seExecFuncs gconf globals p = Except.ok specs) :
+    (macrosOf specs).map (·.name) = (p.filter isTranslated).map funcWithMDName := by
+  simp only [seExecFuncs] at h
+  split at h
+  · simp at h
+  · have := seExecFuncs_loop_macros gconf globals p.reverse [] specs [] rfl h
+    rwa [List.reverse_reverse, List.append_nil] at this
+
+/-- When there are no repeated names, looking for a spec by its name finds it. -/
+theorem fetchFuncSpec_of_mem_nodup {c : ZKConfig} :
+    ∀ (specs : List (FuncSpec c)), hasDupNames (specs.map (·.name)) = false →
+      ∀ spec ∈ specs, fetchFuncSpec specs spec.name = Except.ok spec := by
+  intro specs
+  induction specs with
+  | nil => intro _ spec h; exact absurd h List.not_mem_nil
+  | cons s rest ih =>
+      intro hnodup spec hmem
+      simp only [List.map_cons, hasDupNames, Bool.or_eq_false_iff] at hnodup
+      rcases List.mem_cons.mp hmem with rfl | hmem
+      · simp [fetchFuncSpec]
+      · have hne : s.name ≠ spec.name := by
+          intro heq
+          have hc : (rest.map (·.name)).contains s.name = true := by
+            rw [List.contains_iff_mem, heq]; exact List.mem_map_of_mem hmem
+          rw [hnodup.1] at hc
+          exact absurd hc (by simp)
+        rw [fetchFuncSpec_prepend_indep s rest spec.name hne]
+        exact ih hnodup.2 spec hmem
 
 /-- Generic list fact: if `a ↦ b` occurs in `l` and `l`'s first components are `Nodup`, a linear
     search for `a` (via a `DecidableEq`-derived `Bool` test) finds exactly that pair -- the key

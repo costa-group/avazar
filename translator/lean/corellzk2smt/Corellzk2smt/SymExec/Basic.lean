@@ -151,6 +151,34 @@ structure FuncSpec (c : ZKConfig) where
   -- this many fresh call-site variables to fill those slots.
   numAuxFFVars : Nat := 0
   numAuxBoolVars : Nat := 0
+  -- For functions that are not translated to constraints (`func`), the global arrays and the
+  -- program (the function itself, followed by those it can call) needed to evaluate a call using
+  -- the concrete semantics. It is `none` for translated functions (`def`). When it is not `none`,
+  -- `f` is meaningless: it is never called, and it is not part of `macrosOf`.
+  evalProg : Option (Globals c × Prog c) := none
+
+/-- The spec of a function that is not translated to constraints. `prev` are the functions that
+    it can call. -/
+def evalOnlySpec {c : ZKConfig} (globals : Globals c) (func : FuncWithMD c) (prev : Prog c)
+    : FuncSpec c :=
+  match func with
+  | .mk _ (.mk name params rets _) => {
+      name := name,
+      f := { name := name, params := [], body := FFFormula.false },
+      params := params,
+      rets := rets,
+      evalProg := some (globals, func :: prev)
+    }
+
+/-- The macros of the functions that are translated to constraints. There is a spec for every
+    function, so `specs` is always aligned with the program, but only some of them have a macro. -/
+def macrosOf {c : ZKConfig} (specs : List (FuncSpec c)) : List (FFMacro c) :=
+  match specs with
+  | [] => []
+  | spec :: rest =>
+    match spec.evalProg with
+    | none => spec.f :: macrosOf rest
+    | some _ => macrosOf rest
 
 /-- Fetch a function's spec by name from a list of specs. Mirrors `fetchFunc`/`fetchMacro`'s
     shape, but doesn't need to return the remaining list (`specs` isn't consumed structurally

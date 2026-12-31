@@ -5,6 +5,7 @@ import Corellzk2smt.SymExec.Common
 import Corellzk2smt.FFConstraints.Basic
 import Corellzk2smt.Language.Core.Syntax.AST
 import Corellzk2smt.Language.Core.Analysis.DefinedVars
+import Corellzk2smt.Language.Core.Semantics.BigStep
 import Corellzk2smt.SymExec.Assignment
 import Corellzk2smt.SymExec.ArrayCmds
 
@@ -103,12 +104,12 @@ def flattenArgVals {c : ZKConfig} (params : List Param) (argVals : List (SymValu
         | Except.ok ps2 => Except.ok (ps1 ++ ps2)
   | _, _ => Except.error "seFuncCall: mismatched argument count"
 
-/-- Translate a function call: look up the callee's spec, resolve/flatten the actual
-    arguments against its declared `params`, mint fresh call-site variables for its `rets`
+/-- Translate a call to a function that has a macro: look up the callee's spec, resolve/flatten the
+    actual arguments against its declared `params`, mint fresh call-site variables for its `rets`
     (bound into the caller's `outs`) and for its auxiliary vars, and emit a macro-call formula
     referencing the callee's macro by name with all of those as arguments, in
     params-then-rets-then-aux order (matching `FFMacro.params`'s own layout, see `seFunc`). -/
-def seFuncCall {c : ZKConfig}
+def seFuncCallSym {c : ZKConfig}
     (_gconf : GlobalConfig c)
     (sconf : SymExecConfig c)
     (symEnv : SymEnv c)
@@ -137,6 +138,103 @@ def seFuncCall {c : ZKConfig}
             f := FFFormula.call spec.f.name (inputParams ++ outputParams ++ auxParams),
             nextVarId := nv2
           }
+
+/-- The values of a list of constants. It fails if some of them is not a constant. -/
+def simpleSymValsToConsts {c : ZKConfig} (svs : List (SimpleSymVal c))
+    : Except String (List (FF c)) :=
+  match svs with
+  | [] => Except.ok []
+  | .ffvar _ :: _ => Except.error "it is not a constant"
+  | .const v :: rest =>
+    match simpleSymValsToConsts rest with
+    | Except.error e => Except.error e
+    | Except.ok vs => Except.ok (v :: vs)
+
+/-- The concrete value of a constant symbolic value. -/
+def symValueToConst {c : ZKConfig} (sv : SymValue c)
+    : Except String (Corellzk2smt.Language.Core.Semantics.Basic.Value c) :=
+  match sv with
+  | .simple (.const v) => Except.ok (.scalar v)
+  | .simple (.ffvar _) => Except.error "it is not a constant"
+  | .array arr =>
+    match simpleSymValsToConsts arr.toList with
+    | Except.error e => Except.error e
+    | Except.ok vs => Except.ok (.array vs.toArray)
+
+/-- The concrete values of the arguments `args`, whose symbolic values are `svs`. -/
+def symArgsToConsts {c : ZKConfig} (args : List (SimpleExpr c)) (svs : List (SymValue c))
+    : Except String (List (Corellzk2smt.Language.Core.Semantics.Basic.Value c)) :=
+  match args, svs with
+  | arg :: args', sv :: svs' =>
+    match symValueToConst sv with
+    | Except.error e => Except.error s!"argument '{arg}': {e}"
+    | Except.ok v =>
+      match symArgsToConsts args' svs' with
+      | Except.error e => Except.error e
+      | Except.ok vs => Except.ok (v :: vs)
+  | [], [] => Except.ok []
+  | _, _ => Except.error "mismatched number of arguments" -- unreachable
+
+/-- A concrete value, as a symbolic value. -/
+def constToSymValue {c : ZKConfig} (v : Corellzk2smt.Language.Core.Semantics.Basic.Value c)
+    : SymValue c :=
+  match v with
+  | .scalar v => .simple (.const v)
+  | .array arr => .array (arr.toList.map SimpleSymVal.const).toArray
+
+/-- Evaluate a call to a function that is not translated to constraints (`func`) using the
+    concrete semantics. All arguments must be constants, and so are the results. -/
+def seFuncCallConcrete {c : ZKConfig}
+    (gconf : GlobalConfig c)
+    (sconf : SymExecConfig c)
+    (symEnv : SymEnv c)
+    (globals : Globals c)
+    (p : Prog c)
+    (fname : FName)
+    (rets : List Param)
+    (args : List (SimpleExpr c))
+    (outs : List VarID)
+    : Except String (CmdsSpec c) :=
+  if outs.length = rets.length then
+    match resolveSimpleExprsToSymValue symEnv args with
+    | Except.error e => Except.error e
+    | Except.ok argSymVals =>
+      match symArgsToConsts args argSymVals with
+      | Except.error e => Except.error s!"Cannot evaluate the call to func '{fname}', {e}"
+      | Except.ok argVals =>
+        match Corellzk2smt.Language.Core.Semantics.BigStep.evalFunCall gconf globals p fname
+          argVals with
+        | Except.error e => Except.error e
+        | Except.ok outVals =>
+          match setVars symEnv outs (outVals.map constToSymValue) with
+          | Except.error e => Except.error e
+          | Except.ok outSymEnv =>
+            Except.ok {
+              inSymEnv := symEnv,
+              outSymEnv := outSymEnv,
+              f := FFFormula.true,
+              nextVarId := sconf.nextVarId
+            }
+  else
+    Except.error s!"Call to '{fname}': mismatched number of outputs"
+
+/-- Translate a function call, according to the kind of the callee. -/
+def seFuncCall {c : ZKConfig}
+    (gconf : GlobalConfig c)
+    (sconf : SymExecConfig c)
+    (symEnv : SymEnv c)
+    (specs : List (FuncSpec c))
+    (fname : FName)
+    (args : List (SimpleExpr c))
+    (outs : List VarID)
+    : Except String (CmdsSpec c) :=
+  match fetchFuncSpec specs fname with
+  | Except.error e => Except.error e
+  | Except.ok spec =>
+    match spec.evalProg with
+    | none => seFuncCallSym gconf sconf symEnv specs fname args outs
+    | some (globals, p) =>
+      seFuncCallConcrete gconf sconf symEnv globals p fname spec.rets args outs
 
 /-- Try to decide a condition without generating a formula, by constant-folding both sides
     (mirrors `evalCond`, but via `tryEvalSimpleExprToFFValue` -- so it only succeeds when both
@@ -717,22 +815,28 @@ def seFunc {c : ZKConfig}
             }
 
 
+/-- Translate the functions of a program. The result has a spec for every function, in the same
+    order: those declared with `func` are not translated, see `evalOnlySpec`. -/
 def seExecFuncs {c : ZKConfig}
-  (gconf : GlobalConfig c) (globals : Globals c)
+  (gconf : GlobalConfig c)
+  (globals : Globals c)
   (p : List (FuncWithMD c)) : Except String (List (FuncSpec c)) :=
-  let rec loop (funcs : List (FuncWithMD c)) (specs : List (FuncSpec c))
-    : Except String (List (FuncSpec c)) := do
+  -- `prev` are the functions that have been processed already, aligned with `specs`
+  let rec loop (funcs : List (FuncWithMD c)) (specs : List (FuncSpec c)) (prev : Prog c)
+    : Except String (List (FuncSpec c)) :=
     match funcs with
     | [] => Except.ok specs
-    | func :: funcs' =>
-        match func with
-        | .mk md func =>
-          let spec ← seFunc gconf globals specs func
-          loop funcs' (spec :: specs)
+    | .mk md func :: funcs' =>
+      if md.no_sym_exec then
+        loop funcs' (evalOnlySpec globals (.mk md func) prev :: specs) (.mk md func :: prev)
+      else
+        match seFunc gconf globals specs func with
+        | Except.error e => Except.error e
+        | Except.ok spec => loop funcs' (spec :: specs) (.mk md func :: prev)
   if hasDupFuncNames p then
     Except.error "Program has two functions with the same name"
   else
-    loop p.reverse []
+    loop p.reverse [] []
 
 def seExecProg {c : ZKConfig}
   (gconf : GlobalConfig c)
@@ -742,7 +846,7 @@ def seExecProg {c : ZKConfig}
   match p with
     | .mk _ globals funcs =>
       let funcSpecs ← seExecFuncs gconf globals funcs
-      let macros := funcSpecs.map (fun spec => spec.f)
+      let macros := macrosOf funcSpecs
       return {
         macros := macros,
         main := mainFuncName

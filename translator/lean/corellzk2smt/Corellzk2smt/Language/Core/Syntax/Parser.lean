@@ -466,7 +466,7 @@ mutual
     loop []
 
   partial def parseFunction {c: ZKConfig}: ParserM c (Func c) := do
-    let _ ← advance -- consume 'func' keyword
+    let _ ← advance -- consume the 'func' or 'def' keyword
     let nameTk ← advance
     match nameTk.token with
     | Token.ident name =>
@@ -491,8 +491,12 @@ partial def parseFunctions {c : ZKConfig}
     return acc
   else
     let (row, col) := (t0.row, t0.col)
+    let isFunc := t0.token == Token.ident "func"
+    if !isFunc && t0.token != Token.ident "def" then
+      throw (IO.userError s!"Expected 'func' or 'def', got {t0}")
     let ast ← parseFunction
-    parseFunctions ( (FuncWithMD.mk { src_info := ⟨row, col⟩ } ast) :: acc)
+    parseFunctions
+      ( (FuncWithMD.mk { src_info := ⟨row, col⟩, no_sym_exec := isFunc } ast) :: acc)
 
 /- The (optional) block of global arrays comes before the functions, and is of the form
 

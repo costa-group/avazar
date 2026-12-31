@@ -26,8 +26,9 @@ open Corellzk2smt.SymExec.Correctness.FuncCorrectness
 open Corellzk2smt.SymExec.Correctness.FuncCallCorrectness
 open Corellzk2smt.SymExec.Correctness.ProgCorrectness
 
-/-- The theorem this whole development was building toward: for *any* macro in the constraint
-    system `cs` produced by `seExecProg`, a call to it with its own formal parameters as arguments
+/-- The theorem this whole development was building toward. The macros of the constraint system
+    `cs` produced by `seExecProg` are exactly those of the functions declared with `def` (those
+    declared with `func` are evaluated, and have no macro), and for *any* of these macros, a call to it with its own formal parameters as arguments
     (`mainFormula`'s own shape -- the solver is free to pick both inputs and outputs) relates to
     concrete execution both ways, and each direction *names* how the assignment and the concrete
     values correspond -- not just "some assignment/execution exists" unconnected to the other side
@@ -55,13 +56,15 @@ theorem seExecProg_call_correct {c : ZKConfig} (gconf : GlobalConfig c)
     (mainFuncName : FName) (cs : FFConstraintSystem c)
     (hcs_eq : seExecProg gconf (ProgWithMD.mk md globals funcs) mainFuncName = Except.ok cs) :
     ∃ specs : List (FuncSpec c),
-      cs = { macros := specs.map (·.f), main := mainFuncName } ∧
+      cs = { macros := macrosOf specs, main := mainFuncName } ∧
       (∀ spec ∈ specs, spec.f.name = spec.name) ∧
       specs.map (·.name) = funcs.map funcWithMDName ∧
-      ∀ (fname : FName), fname ∈ specs.map (·.name) →
+      cs.macros.map (·.name) = (funcs.filter isTranslated).map funcWithMDName ∧
+      ∀ (fname : FName), fname ∈ cs.macros.map (·.name) →
         ∃ (md' : FuncMD) (func' : Func c) (p'' : Prog c) (fspec : FuncSpec c) (retsOffset : Nat),
           fetchFunc funcs fname = Except.ok (FuncWithMD.mk md' func', p'') ∧
           fetchFuncSpec specs fname = Except.ok fspec ∧
+          fspec.f ∈ cs.macros ∧
           (∀ (assign : Assignment c),
               evalFormula gconf assign
                 (FFFormula.call fspec.f.name (fspec.f.params.map (fun v => MacroCallParam.var v)))
@@ -96,23 +99,33 @@ theorem seExecProg_call_correct {c : ZKConfig} (gconf : GlobalConfig c)
         cases hh : hasDupFuncNames funcs with
         | true => simp [seExecFuncs, hh] at hfuncSpecs
         | false => rfl
-      refine ⟨specs, hcs_eq.symm, hspecs_wf, hnames_corr, ?_⟩
+      have hcs_macros : cs.macros = macrosOf specs := by rw [← hcs_eq]
+      refine ⟨specs, hcs_eq.symm, hspecs_wf, hnames_corr, ?_, ?_⟩
+      · rw [hcs_macros]
+        exact seExecFuncs_macros gconf globals funcs specs hfuncSpecs
       intro fname hmem
-      obtain ⟨md', func', p'', hfetch⟩ :=
-        fetchFunc_of_mem funcs fname (by rw [← hnames_corr]; exact hmem)
-      obtain ⟨fspec, hspec_eq⟩ := fetchFuncSpec_of_mem specs fname hmem
-      have hcs_macros : cs.macros = specs.map (·.f) := by rw [← hcs_eq]
+      rw [hcs_macros] at hmem
+      obtain ⟨m, hm, hmname⟩ := List.mem_map.mp hmem
+      obtain ⟨fspec, hfspec_mem, hev, hfm⟩ := mem_macrosOf m specs hm
+      have hfspec_name : fspec.name = fname := by
+        rw [← hspecs_wf fspec hfspec_mem, hfm, hmname]
+      have hspec_eq : fetchFuncSpec specs fname = Except.ok fspec := by
+        rw [← hfspec_name]
+        exact fetchFuncSpec_of_mem_nodup specs (by rw [hnames_corr]; exact hnodup) fspec hfspec_mem
+      obtain ⟨md', func', p'', hfetch⟩ := fetchFunc_of_mem funcs fname (by
+        rw [← hnames_corr, ← hfspec_name]; exact List.mem_map_of_mem hfspec_mem)
       obtain ⟨⟨retsOffset, auxVarsList, hsplit_eq, hparams_le_rets, hauxFF_len, hauxBool_len,
           hsorted, hauxDisjoint⟩, hspec_retsShape, H_specCorrect⟩ :=
-        hSpecC fname md' func' p'' hfetch fspec hspec_eq
-      refine ⟨md', func', p'', fspec, retsOffset, hfetch, hspec_eq, ?_, ?_⟩
+        hSpecC fname md' func' p'' hfetch fspec hspec_eq hev
+      refine ⟨md', func', p'', fspec, retsOffset, hfetch, hspec_eq,
+        by rw [hcs_macros, hfm]; exact hm, ?_, ?_⟩
       · rw [hcs_macros]
         intro assign hLHS
-        exact seExecProg_call_sound gconf globals funcs fname fspec (specs.map (·.f)) retsOffset
+        exact seExecProg_call_sound gconf globals funcs fname fspec (macrosOf specs) retsOffset
           auxVarsList hsplit_eq hsorted hauxFF_len hauxBool_len H_specCorrect assign hLHS
       · intro argVals retVals hshape_arg hshape_ret hevalFC
         obtain ⟨assign, hLHS, heq1, heq2⟩ := seExecProg_call_complete gconf globals funcs fname fspec
-          (specs.map (·.f)) retsOffset auxVarsList hsplit_eq hparams_le_rets hsorted hauxFF_len
+          (macrosOf specs) retsOffset auxVarsList hsplit_eq hparams_le_rets hsorted hauxFF_len
           hauxBool_len hauxDisjoint H_specCorrect argVals hshape_arg retVals hevalFC
         exact ⟨assign, hcs_macros ▸ hLHS, heq1, heq2⟩
 

@@ -160,14 +160,15 @@ instance {c : ZKConfig} : ToString (ComWithMD c) where
 
 def formatFunction {c : ZKConfig} (f : FuncWithMD c) : String :=
   match f with
-  | .mk _ func =>
+  | .mk md func =>
+    let keyword := if md.no_sym_exec then "func" else "def"
     match func with
     | .mk name params rets body =>
       let bodyStr := formatCmds body 1
       if (rets == []) then
-        s!"func {name}({params}) " ++ "{\n" ++ s!"{bodyStr}" ++ "}\n"
+        s!"{keyword} {name}({params}) " ++ "{\n" ++ s!"{bodyStr}" ++ "}\n"
       else
-        s!"func {name}({params}) -> {rets} " ++ "{\n" ++ s!"{bodyStr}" ++ "}\n"
+        s!"{keyword} {name}({params}) -> {rets} " ++ "{\n" ++ s!"{bodyStr}" ++ "}\n"
 
 -- register ToString instance for Function
 instance {c : ZKConfig} : ToString (FuncWithMD c) where
@@ -257,14 +258,15 @@ def printFunction {c : ZKConfig}
     (gconf : GlobalConfig c) (h : IO.FS.Stream) (f : FuncWithMD c) : IO Unit := do
   match f with
   | .mk md func =>
+    let keyword := if md.no_sym_exec then "func" else "def"
     match func with
     | .mk name params rets body =>
       if gconf.prog_printer.show_liveness then
         h.putStrLn s!"# live_in={md.liveness.live_in}, live_out={md.liveness.live_out}"
       if (rets == []) then
-        h.putStr s!"func {name}({params})"
+        h.putStr s!"{keyword} {name}({params})"
       else
-        h.putStr s!"func {name}({params}) -> {rets}"
+        h.putStr s!"{keyword} {name}({params}) -> {rets}"
       h.putStrLn " {"
       printBody gconf h body 1
       h.putStrLn "}"

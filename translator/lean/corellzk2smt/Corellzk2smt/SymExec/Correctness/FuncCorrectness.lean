@@ -3420,10 +3420,10 @@ set_option maxHeartbeats 4000000 in
     spec -- `hspec_retsShape` (a successful call always yields a right-*shaped* result, matching
     `fspec.rets`) and `H_specCorrect` (the call's formula, evaluated at all-const args/rets/aux,
     is satisfiable iff those are exactly the values `evalFunCall` computes). The macro-list `ms`
-    used to evaluate `fspec.f`'s own call is `fspec.f :: specs.map (·.f)` -- `fspec` isn't a
+    used to evaluate `fspec.f`'s own call is `fspec.f :: macrosOf specs` -- `fspec` isn't a
     member of `specs` yet (it's freshly built, not yet inserted), so it has to be added
     explicitly for `fetchMacro` to find it; once `fetchMacro` finds it and evaluates its body,
-    the macro list left over (`ms'`) is exactly `specs.map (·.f)`, matching what `H_funcCall`
+    the macro list left over (`ms'`) is exactly `macrosOf specs`, matching what `H_funcCall`
     (and everything `seCmds_correct` needs for the function's own body) is stated over. -/
 theorem seFunc_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c) (p : Prog c)
     (specs : List (FuncSpec c))
@@ -3473,7 +3473,7 @@ theorem seFunc_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
                 (flattenValuesParams argVals ++ flattenValuesParams retVals ++
                  auxFF.map (fun v => MacroCallParam.const (Const.ffc v)) ++
                  auxBool.map (fun v => MacroCallParam.const (Const.boolc v))))
-              (fspec.f :: specs.map (·.f)) = Except.ok true) ∧
+              (fspec.f :: macrosOf specs) = Except.ok true) ∧
       (∀ (retVals : List (Value c)) (auxFF : List (FF c)) (auxBool : List Bool),
         ValuesMatchParams retVals fspec.rets → auxFF.length = fspec.numAuxFFVars →
         auxBool.length = fspec.numAuxBoolVars →
@@ -3483,7 +3483,7 @@ theorem seFunc_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
               (flattenValuesParams argVals ++ flattenValuesParams retVals ++
                auxFF.map (fun v => MacroCallParam.const (Const.ffc v)) ++
                auxBool.map (fun v => MacroCallParam.const (Const.boolc v))))
-            (fspec.f :: specs.map (·.f)) = Except.ok true) →
+            (fspec.f :: macrosOf specs) = Except.ok true) →
         evalFunCall gconf globals p fname argVals = Except.ok retVals)) := by
   cases func with
   | mk name params rets body =>
@@ -3704,8 +3704,8 @@ theorem seFunc_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
                   vars_info := symEnvToMacroVarsInfo globals
                     (retBinds.foldl (fun env (id, sv) => setVar env id sv) bodySpec.outSymEnv) }
                 with hFMacro_def
-              have hfm : fetchMacro gconf (fMacro :: specs.map (·.f)) fMacro.name =
-                  Except.ok (fMacro, specs.map (·.f)) := by
+              have hfm : fetchMacro gconf (fMacro :: macrosOf specs) fMacro.name =
+                  Except.ok (fMacro, macrosOf specs) := by
                 simp [fetchMacro, hFMacro_def]
               set auxFFVarsList := auxVarsList.filter isFFvVar with hAuxFFVarsList_def
               set auxBoolVarsList := auxVarsList.filter (fun v => !isFFvVar v)
@@ -3984,8 +3984,8 @@ theorem seFunc_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
                               simpa [varIndex] using this
                           have hbodyEval : evalFormula gconf
                               { ff := finalFFBase, bool := finalBoolBase } bodySpec.f
-                              (specs.map (·.f)) = Except.ok true := by
-                            rw [evalFormula_congr gconf (specs.map (·.f)) bodySpec.f
+                              (macrosOf specs) = Except.ok true := by
+                            rw [evalFormula_congr gconf (macrosOf specs) bodySpec.f
                               { ff := finalFFBase, bool := finalBoolBase } assignment'
                               (agreesOnFF_mono (fun x hx => Std.TreeSet.mem_union_of_left hx)
                                 hAssign_ff)
@@ -3994,8 +3994,8 @@ theorem seFunc_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
                             exact hbodyEval
                           have hretEqEval : evalFormula gconf
                               { ff := finalFFBase, bool := finalBoolBase } retEqFormula
-                              (specs.map (·.f)) = Except.ok true := by
-                            apply retEqFormula_sound_general gconf (specs.map (·.f))
+                              (macrosOf specs) = Except.ok true := by
+                            apply retEqFormula_sound_general gconf (macrosOf specs)
                               { ff := finalFFBase, bool := finalBoolBase } bodySpec.nextVarId
                               bodySpec.outSymEnv rets nv2 retVars retBinds retEqFormula hmr
                             intro i hi sv hgv j hj
@@ -4028,13 +4028,13 @@ theorem seFunc_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
                             have hjlen : j < (symValueElems sv).length := by omega
                             have hterm_assignment' : evalTerm gconf assignment'
                                 (simpleSymValToTerm ((symValueElems sv).getD j default))
-                                (specs.map (·.f)) =
+                                (macrosOf specs) =
                                 Except.ok
                                   ((flattenValueToFF (retVals.getD i default)).getD j 0) :=
                               evalTerm_simpleSymValToTerm gconf assignment'
                                 ((symValueElems sv).getD j default)
                                 ((flattenValueToFF (retVals.getD i default)).getD j 0)
-                                (specs.map (·.f)) (helem_match j hj)
+                                (macrosOf specs) (helem_match j hj)
                             have hcongr : agreesOnFF
                                 (ffVarsOfTerm (simpleSymValToTerm ((symValueElems sv).getD j
                                   default)))
@@ -4069,7 +4069,7 @@ theorem seFunc_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
                               · intro k hk
                                 rw [bVarsOfTerm_simpleSymValToTerm] at hk
                                 exact absurd hk Std.TreeSet.not_mem_emptyc
-                            rw [evalTerm_congr gconf (specs.map (·.f))
+                            rw [evalTerm_congr gconf (macrosOf specs)
                               (simpleSymValToTerm ((symValueElems sv).getD j default))
                               { ff := finalFFBase, bool := finalBoolBase } assignment'
                               hcongr.1 hcongr.2]
@@ -4224,20 +4224,20 @@ theorem seFunc_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
                     A.ff (bodySpec.nextVarId + i) = (flattenValuesToFF retVals).getD i 0 :=
                   hA_ff_ret
                 simp only [evalFormula] at hev
-                cases hb : evalFormula gconf A bodySpec.f (specs.map (·.f)) with
+                cases hb : evalFormula gconf A bodySpec.f (macrosOf specs) with
                 | error e => rw [hb] at hev; simp at hev
                 | ok vb =>
                     rw [hb] at hev
-                    cases hr : evalFormula gconf A retEqFormula (specs.map (·.f)) with
+                    cases hr : evalFormula gconf A retEqFormula (macrosOf specs) with
                     | error e => rw [hr] at hev; simp at hev
                     | ok vr =>
                         rw [hr] at hev
                         simp only [Except.ok.injEq] at hev
                         have hvb : vb = true := by by_contra hcon; simp [hcon] at hev
                         have hvr : vr = true := by by_contra hcon; simp [hcon] at hev
-                        have hbodyEval_A : evalFormula gconf A bodySpec.f (specs.map (·.f)) =
+                        have hbodyEval_A : evalFormula gconf A bodySpec.f (macrosOf specs) =
                             Except.ok true := by rw [hb, hvb]
-                        have hretEqEval_A : evalFormula gconf A retEqFormula (specs.map (·.f)) =
+                        have hretEqEval_A : evalFormula gconf A retEqFormula (macrosOf specs) =
                             Except.ok true := by rw [hr, hvr]
                         obtain ⟨env0, hb0, hmatch0⟩ := hcore argVals hargVals
                         have hAssign_ff_param : agreesOnFF (symEnvVars inSymEnv)
@@ -4291,7 +4291,7 @@ theorem seFunc_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
                               (flattenValueToFF v).getD k 0 =
                                 (flattenValueToFF (retVals.getD j default)).getD k 0 := by
                             intro k hk
-                            have hterm := retEqFormula_complete_general gconf (specs.map (·.f)) A
+                            have hterm := retEqFormula_complete_general gconf (macrosOf specs) A
                               bodySpec.nextVarId bodySpec.outSymEnv rets nv2 retVars
                               retBinds retEqFormula hmr hretEqEval_A j hj sv hsv k hk
                             have hbound := totalParamSize_take_add_typeSize_le rets j hj
@@ -4306,7 +4306,7 @@ theorem seFunc_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
                             have helemk_match := helem_match k hk
                             have hevalv := evalTerm_simpleSymValToTerm gconf A
                               ((symValueElems sv).getD k default) ((flattenValueToFF v).getD k 0)
-                              (specs.map (·.f)) helemk_match
+                              (macrosOf specs) helemk_match
                             rw [hevalv] at hterm
                             injection hterm with hterm
                           have hv_eq : v = retVals.getD j default :=
@@ -4323,6 +4323,204 @@ theorem seFunc_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Global
                         rw [hec']
                         simp only []
                         rw [hgOPV]
+
+/-- `seFunc` produces specs of translated functions. -/
+theorem seFunc_evalProg_none {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c)
+    (specs : List (FuncSpec c)) (func : Func c) (fspec : FuncSpec c)
+    (h : seFunc gconf globals specs func = Except.ok fspec) : fspec.evalProg = none := by
+  cases func with
+  | mk name params rets body =>
+      simp only [seFunc] at h
+      split at h
+      · simp at h
+      · split at h
+        · simp at h
+        · split at h
+          · simp at h
+          · split at h
+            · simp at h
+            · injection h with h
+              rw [← h]
+
+-- ---------------------------------------------------------------------------
+-- Calls that are evaluated using the concrete semantics (`func`)
+-- ---------------------------------------------------------------------------
+
+/-- The only values that match a list of constants are the constants themselves. -/
+theorem simpleSymValsToConsts_unique {c : ZKConfig} (assignment : Assignment c) :
+    ∀ (svs : List (SimpleSymVal c)) (vs vs' : List (FF c)),
+      simpleSymValsToConsts svs = Except.ok vs →
+      List.Forall₂ (simpleValMatches assignment) svs vs' → vs' = vs := by
+  intro svs
+  induction svs with
+  | nil =>
+      intro vs vs' h hm
+      cases hm
+      simp only [simpleSymValsToConsts, Except.ok.injEq] at h
+      exact h
+  | cons sv rest ih =>
+      intro vs vs' h hm
+      cases sv with
+      | ffvar _ => simp [simpleSymValsToConsts] at h
+      | const v =>
+          simp only [simpleSymValsToConsts] at h
+          cases hrest : simpleSymValsToConsts rest with
+          | error e => rw [hrest] at h; simp at h
+          | ok ws =>
+              rw [hrest] at h
+              simp only [Except.ok.injEq] at h
+              cases hm with
+              | cons hd tl =>
+                  simp only [simpleValMatches] at hd
+                  rw [← h, ← hd, ih ws _ hrest tl]
+
+theorem symValueToConst_unique {c : ZKConfig} (assignment : Assignment c) (sv : SymValue c)
+    (v v' : Value c) (h : symValueToConst sv = Except.ok v)
+    (hm : symValMatches assignment sv v') : v' = v := by
+  cases sv with
+  | simple s =>
+      cases s with
+      | ffvar _ => simp [symValueToConst] at h
+      | const w =>
+          simp only [symValueToConst, Except.ok.injEq] at h
+          cases v' with
+          | array _ => simp only [symValMatches] at hm
+          | scalar w' =>
+              simp only [symValMatches, simpleValMatches] at hm
+              rw [← h, hm]
+  | array arr =>
+      simp only [symValueToConst] at h
+      cases harr : simpleSymValsToConsts arr.toList with
+      | error e => rw [harr] at h; simp at h
+      | ok ws =>
+          rw [harr] at h
+          simp only [Except.ok.injEq] at h
+          cases v' with
+          | scalar _ => simp only [symValMatches] at hm
+          | array varr =>
+              simp only [symValMatches] at hm
+              have := simpleSymValsToConsts_unique assignment arr.toList ws varr.toList harr hm
+              rw [← h, ← this]
+
+theorem symArgsToConsts_unique {c : ZKConfig} (assignment : Assignment c) :
+    ∀ (args : List (SimpleExpr c)) (svs : List (SymValue c)) (vs vs' : List (Value c)),
+      symArgsToConsts args svs = Except.ok vs →
+      List.Forall₂ (symValMatches assignment) svs vs' → vs' = vs := by
+  intro args
+  induction args with
+  | nil =>
+      intro svs vs vs' h hm
+      cases hm with
+      | nil => simp only [symArgsToConsts, Except.ok.injEq] at h; exact h
+      | cons _ _ => simp [symArgsToConsts] at h
+  | cons arg rest ih =>
+      intro svs vs vs' h hm
+      cases hm with
+      | nil => simp [symArgsToConsts] at h
+      | @cons sv v' svs' vs'' hd tl =>
+          simp only [symArgsToConsts] at h
+          cases h1 : symValueToConst sv with
+          | error e => rw [h1] at h; simp at h
+          | ok v =>
+              simp only [h1] at h
+              cases h2 : symArgsToConsts rest svs' with
+              | error e => rw [h2] at h; simp at h
+              | ok ws =>
+                  simp only [h2, Except.ok.injEq] at h
+                  rw [← h, symValueToConst_unique assignment sv v v' h1 hd, ih svs' ws vs'' h2 tl]
+
+/-- A concrete value matches itself as a symbolic value, for any assignment. -/
+theorem symValMatches_constToSymValue {c : ZKConfig} (assignment : Assignment c) (v : Value c) :
+    symValMatches assignment (constToSymValue v) v := by
+  cases v with
+  | scalar v => simp [constToSymValue, symValMatches, simpleValMatches]
+  | array arr =>
+      simp only [constToSymValue, symValMatches, List.toList_toArray]
+      induction arr.toList with
+      | nil => exact List.Forall₂.nil
+      | cons v rest ih => exact List.Forall₂.cons (by simp [simpleValMatches]) ih
+
+theorem symValVars_constToSymValue {c : ZKConfig} (v : Value c) (var : Var) :
+    var ∉ symValVars (constToSymValue v) := by
+  cases v with
+  | scalar v =>
+      intro h
+      simp only [constToSymValue, symValVars, simpleValVars] at h
+      exact absurd h Std.TreeSet.not_mem_emptyc
+  | array arr => exact symValVars_constArray arr.toList var
+
+theorem forall₂_symValMatches_constToSymValue {c : ZKConfig} (assignment : Assignment c)
+    (vs : List (Value c)) :
+    List.Forall₂ (symValMatches assignment) (vs.map constToSymValue) vs := by
+  induction vs with
+  | nil => exact List.Forall₂.nil
+  | cons v rest ih => exact List.Forall₂.cons (symValMatches_constToSymValue assignment v) ih
+
+/-- Evaluating a call using the concrete semantics is a correct translation of it: the arguments
+    are constants, so the call returns the same values for any assignment. -/
+theorem seFuncCallConcrete_correct {c : ZKConfig} (gconf : GlobalConfig c) (globals : Globals c)
+    (p : Prog c) (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (ctx : FFFormula c)
+    (fname : FName) (rets : List Param) (args : List (SimpleExpr c)) (outs : List VarID) :
+    TranslatesCorrectly gconf sconf specs ctx
+      (fun env => evalFuncCallCmd gconf globals p fname args outs env)
+      (fun symEnv => seFuncCallConcrete gconf sconf symEnv globals p fname rets args outs) := by
+  intro symEnv hbelow _hvalid spec hspec_eq
+  obtain ⟨_, argSymVals, argVals, outVals, outSymEnv, hargs, hconsts, heval, hset, rfl⟩ :=
+    seFuncCallConcrete_ok gconf sconf symEnv globals p fname rets args outs spec hspec_eq
+  have hvars_out : ∀ v ∈ symEnvVars outSymEnv, v ∈ symEnvVars symEnv := by
+    intro v hv
+    rcases symEnvVars_setVars_subset outs _ symEnv outSymEnv hset v hv with h | ⟨sv, hsv, hvsv⟩
+    · exact h
+    · obtain ⟨w, _, rfl⟩ := List.mem_map.mp hsv
+      exact absurd hvsv (symValVars_constToSymValue w v)
+  have hvars_f : ∀ v, v ∉ ffVarsOfFormula (FFFormula.true (c := c)) ∪
+      bVarsOfFormula (FFFormula.true (c := c)) := by
+    intro v hv
+    simp only [ffVarsOfFormula, bVarsOfFormula, Std.TreeSet.mem_union_iff, or_self] at hv
+    exact absurd hv Std.TreeSet.not_mem_emptyc
+  -- the concrete call succeeds in every matching environment, and gives a matching environment
+  have hmain : ∀ (env : Env c) (assignment : Assignment c), EnvMatches assignment symEnv env →
+      ∃ env', evalFuncCallCmd gconf globals p fname args outs env = Except.ok env' ∧
+        EnvMatches assignment outSymEnv env' := by
+    intro env assignment hmatch
+    obtain ⟨vs, hvs, hvsm⟩ := list_resolveSimpleExprToSymValue_correct symEnv env assignment hmatch
+      args argSymVals (resolveSimpleExprsToSymValue_forall_of_ok symEnv args argSymVals hargs)
+    have hvs_eq : vs = argVals := symArgsToConsts_unique assignment args argSymVals argVals vs
+      hconsts hvsm
+    have hlen : outs.length = outVals.length := by
+      rw [setVars_length_of_ok outs _ symEnv outSymEnv hset, List.length_map]
+    obtain ⟨env', henv'⟩ := setVars_defined_of_length_eq_concrete outs outVals env hlen
+    refine ⟨env', ?_, EnvMatches_setVars outs _ outVals assignment symEnv env hmatch
+      (forall₂_symValMatches_constToSymValue assignment outVals) outSymEnv hset env' henv'⟩
+    simp only [evalFuncCallCmd, hvs, hvs_eq, heval, henv']
+  refine ⟨rfl, le_refl _, fun v hv => absurd hv (hvars_f v), fun v hv => absurd hv (hvars_f v),
+    fun v hv => hbelow v (hvars_out v hv), fun v hv => Or.inl (hvars_out v hv),
+    ValidBinRep_trivial gconf _ _, ?_, ?_⟩
+  · intro env assignment hmatch env' hc
+    obtain ⟨env'', hc', hmatch'⟩ := hmain env assignment hmatch
+    have : env'' = env' := by injection hc'.symm.trans hc
+    exact ⟨assignment, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl,
+      by simp only [evalFormula], this ▸ hmatch'⟩
+  · intro env assignment hmatch assignment' hagree _
+    exact hmain env assignment'
+      (EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env hagree hmatch)
+
+/-- `seFuncCallConcrete_correct`, for `seFuncCall`. -/
+theorem seFuncCall_correct_of_evalProg {c : ZKConfig} (gconf : GlobalConfig c)
+    (globals : Globals c) (p : Prog c) (specs : List (FuncSpec c)) (sconf : SymExecConfig c)
+    (ctx : FFFormula c) (fname : FName) (args : List (SimpleExpr c)) (outs : List VarID)
+    (fspec : FuncSpec c) (hspec_eq : fetchFuncSpec specs fname = Except.ok fspec)
+    (heval : fspec.evalProg = some (globals, p)) :
+    TranslatesCorrectly gconf sconf specs ctx
+      (fun env => evalFuncCallCmd gconf globals p fname args outs env)
+      (fun symEnv => seFuncCall gconf sconf symEnv specs fname args outs) := by
+  have h := seFuncCallConcrete_correct gconf globals p specs sconf ctx fname fspec.rets args outs
+  have heq : (fun symEnv => seFuncCall gconf sconf symEnv specs fname args outs) =
+      (fun symEnv => seFuncCallConcrete gconf sconf symEnv globals p fname fspec.rets args
+        outs) := by
+    funext symEnv; simp only [seFuncCall, hspec_eq, heval]
+  rw [heq]
+  exact h
 
 /-- Partial-correctness analogue of
     `Corellzk2smt.SymExec.FuncCorrectness.seFuncCall_correct_via_seFunc`: single-function wrapper
@@ -4374,10 +4572,11 @@ theorem seFuncCall_correct_via_seFunc {c : ZKConfig} (gconf : GlobalConfig c) (g
         fetchFunc_name_eq p fname md name params rets body p' hfetch
       have hspec_eq : fetchFuncSpec (fspec :: specs) fname = Except.ok fspec := by
         simp [fetchFuncSpec, hfname, hname_eq]
+      have hdef := seFunc_evalProg_none gconf globals specs _ fspec hseFunc_eq
       obtain ⟨hspec_retsShape, _hnamesBelow, H_specCorrect⟩ := seFunc_correct gconf globals p specs fname
         md (Func.mk name params rets body) p' hfetch hnodup_p H_simple H_funcCall H_simple_domain
         H_simple_names_below hspecs_cover hspecs_rets_cover hspecs_wf fspec hseFunc_eq
       exact seFuncCall_correct gconf globals p (fspec :: specs) sconf ctx fname args outs fspec hspec_eq
-        hspec_retsShape H_specCorrect
+        hdef hspec_retsShape (by simpa only [macrosOf, hdef] using H_specCorrect)
 
 end Corellzk2smt.SymExec.Correctness.FuncCorrectness

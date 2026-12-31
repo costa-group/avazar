@@ -4,9 +4,15 @@ globals {
   signals2 : [33,44,764,4]
 }
 
+func pow2(x:ff) -> y:ff {
+  y = 1
+  repeat x {
+    y = felt.mul y 2
+  }
+}
 
-func foo(x:ff) -> z:ff {
-  w = 1024
+def foo(x:ff) -> z:ff {
+  call pow2(10) to w
   acc = felt.add x w
   i = 0
   repeat 4 {
@@ -17,7 +23,7 @@ func foo(x:ff) -> z:ff {
   z = acc
 }
 
-func moo() -> z:ff {
+def moo() -> z:ff {
   array.copy signals1 tmp
   i = 0
   repeat 4 {
@@ -36,9 +42,9 @@ func moo() -> z:ff {
   z = acc
 }
 
-func bla(x:ff) -> z:ff {
+def bla(x:ff) -> z:ff {
   array.read signals2[x] z
 }
 
-func main() {
+def main() {
 }

@@ -57,6 +57,12 @@ structure CmdMD where
 -/
 structure FuncMD where
   src_info : SrcInfo
+  /- There are two kinds of functions, with the same concrete semantics: those declared with
+     `def` are translated to constraints; those declared with `func` (`no_sym_exec := true`) are
+     not. Symbolic execution evaluates a call to a `func` using the concrete semantics, so its
+     arguments must be constants. They can have, for example, loops whose number of iterations
+     depends on a parameter. -/
+  no_sym_exec : Bool := false
   liveness : LivenessInfo := default -- TBD: not sure this is needed
   deriving Repr, BEq, Inhabited
 

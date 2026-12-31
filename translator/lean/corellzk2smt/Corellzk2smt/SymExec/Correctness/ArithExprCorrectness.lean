@@ -150,12 +150,12 @@ theorem seExprAdd_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
               simpleValMatches_agreesOnFF_preserves assignment assignment' v2 val2'
                 (symEnvVars symEnv) hsub2 hagreeff hm2
             have hevalTerm1' : evalTerm gconf assignment' (simpleSymValToTerm v1)
-                (specs.map (·.f)) = Except.ok val1' :=
-              evalTerm_simpleSymValToTerm gconf assignment' v1 val1' (specs.map (·.f))
+                (macrosOf specs) = Except.ok val1' :=
+              evalTerm_simpleSymValToTerm gconf assignment' v1 val1' (macrosOf specs)
                 hsimpleMatch1'
             have hevalTerm2' : evalTerm gconf assignment' (simpleSymValToTerm v2)
-                (specs.map (·.f)) = Except.ok val2' :=
-              evalTerm_simpleSymValToTerm gconf assignment' v2 val2' (specs.map (·.f))
+                (macrosOf specs) = Except.ok val2' :=
+              evalTerm_simpleSymValToTerm gconf assignment' v2 val2' (macrosOf specs)
                 hsimpleMatch2'
             have hffeval : assignment'.ff sconf.nextVarId = val1' + val2' := by
               simp [hassignment'_def]
@@ -172,11 +172,11 @@ theorem seExprAdd_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
             obtain ⟨val2', hval2', hm2'⟩ :=
               resolveSimpleExpr_correct symEnv e2 env assignment' v2 hmatch' hres2
             have hevalTerm1' : evalTerm gconf assignment' (simpleSymValToTerm v1)
-                (specs.map (·.f)) = Except.ok val1' :=
-              evalTerm_simpleSymValToTerm gconf assignment' v1 val1' (specs.map (·.f)) hm1'
+                (macrosOf specs) = Except.ok val1' :=
+              evalTerm_simpleSymValToTerm gconf assignment' v1 val1' (macrosOf specs) hm1'
             have hevalTerm2' : evalTerm gconf assignment' (simpleSymValToTerm v2)
-                (specs.map (·.f)) = Except.ok val2' :=
-              evalTerm_simpleSymValToTerm gconf assignment' v2 val2' (specs.map (·.f)) hm2'
+                (macrosOf specs) = Except.ok val2' :=
+              evalTerm_simpleSymValToTerm gconf assignment' v2 val2' (macrosOf specs) hm2'
             simp only [evalFormula, evalTerm, hevalTerm1', hevalTerm2', Except.ok.injEq] at heval_f
             have hffeq : assignment'.ff sconf.nextVarId = val1' + val2' :=
               (beq_iff_eq ..).mp heval_f
@@ -304,12 +304,12 @@ theorem seExprSub_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
               simpleValMatches_agreesOnFF_preserves assignment assignment' v2 val2'
                 (symEnvVars symEnv) hsub2 hagreeff hm2
             have hevalTerm1' : evalTerm gconf assignment' (simpleSymValToTerm v1)
-                (specs.map (·.f)) = Except.ok val1' :=
-              evalTerm_simpleSymValToTerm gconf assignment' v1 val1' (specs.map (·.f))
+                (macrosOf specs) = Except.ok val1' :=
+              evalTerm_simpleSymValToTerm gconf assignment' v1 val1' (macrosOf specs)
                 hsimpleMatch1'
             have hevalTerm2' : evalTerm gconf assignment' (simpleSymValToTerm v2)
-                (specs.map (·.f)) = Except.ok val2' :=
-              evalTerm_simpleSymValToTerm gconf assignment' v2 val2' (specs.map (·.f))
+                (macrosOf specs) = Except.ok val2' :=
+              evalTerm_simpleSymValToTerm gconf assignment' v2 val2' (macrosOf specs)
                 hsimpleMatch2'
             have hffeval : assignment'.ff sconf.nextVarId = val1' - val2' := by
               simp [hassignment'_def]
@@ -326,11 +326,11 @@ theorem seExprSub_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
             obtain ⟨val2', hval2', hm2'⟩ :=
               resolveSimpleExpr_correct symEnv e2 env assignment' v2 hmatch' hres2
             have hevalTerm1' : evalTerm gconf assignment' (simpleSymValToTerm v1)
-                (specs.map (·.f)) = Except.ok val1' :=
-              evalTerm_simpleSymValToTerm gconf assignment' v1 val1' (specs.map (·.f)) hm1'
+                (macrosOf specs) = Except.ok val1' :=
+              evalTerm_simpleSymValToTerm gconf assignment' v1 val1' (macrosOf specs) hm1'
             have hevalTerm2' : evalTerm gconf assignment' (simpleSymValToTerm v2)
-                (specs.map (·.f)) = Except.ok val2' :=
-              evalTerm_simpleSymValToTerm gconf assignment' v2 val2' (specs.map (·.f)) hm2'
+                (macrosOf specs) = Except.ok val2' :=
+              evalTerm_simpleSymValToTerm gconf assignment' v2 val2' (macrosOf specs) hm2'
             simp only [evalFormula, evalTerm, hevalTerm1', hevalTerm2', Except.ok.injEq] at heval_f
             have hffeq : assignment'.ff sconf.nextVarId = val1' - val2' :=
               (beq_iff_eq ..).mp heval_f
@@ -458,12 +458,12 @@ theorem seExprMul_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
               simpleValMatches_agreesOnFF_preserves assignment assignment' v2 val2'
                 (symEnvVars symEnv) hsub2 hagreeff hm2
             have hevalTerm1' : evalTerm gconf assignment' (simpleSymValToTerm v1)
-                (specs.map (·.f)) = Except.ok val1' :=
-              evalTerm_simpleSymValToTerm gconf assignment' v1 val1' (specs.map (·.f))
+                (macrosOf specs) = Except.ok val1' :=
+              evalTerm_simpleSymValToTerm gconf assignment' v1 val1' (macrosOf specs)
                 hsimpleMatch1'
             have hevalTerm2' : evalTerm gconf assignment' (simpleSymValToTerm v2)
-                (specs.map (·.f)) = Except.ok val2' :=
-              evalTerm_simpleSymValToTerm gconf assignment' v2 val2' (specs.map (·.f))
+                (macrosOf specs) = Except.ok val2' :=
+              evalTerm_simpleSymValToTerm gconf assignment' v2 val2' (macrosOf specs)
                 hsimpleMatch2'
             have hffeval : assignment'.ff sconf.nextVarId = val1' * val2' := by
               simp [hassignment'_def]
@@ -480,11 +480,11 @@ theorem seExprMul_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
             obtain ⟨val2', hval2', hm2'⟩ :=
               resolveSimpleExpr_correct symEnv e2 env assignment' v2 hmatch' hres2
             have hevalTerm1' : evalTerm gconf assignment' (simpleSymValToTerm v1)
-                (specs.map (·.f)) = Except.ok val1' :=
-              evalTerm_simpleSymValToTerm gconf assignment' v1 val1' (specs.map (·.f)) hm1'
+                (macrosOf specs) = Except.ok val1' :=
+              evalTerm_simpleSymValToTerm gconf assignment' v1 val1' (macrosOf specs) hm1'
             have hevalTerm2' : evalTerm gconf assignment' (simpleSymValToTerm v2)
-                (specs.map (·.f)) = Except.ok val2' :=
-              evalTerm_simpleSymValToTerm gconf assignment' v2 val2' (specs.map (·.f)) hm2'
+                (macrosOf specs) = Except.ok val2' :=
+              evalTerm_simpleSymValToTerm gconf assignment' v2 val2' (macrosOf specs) hm2'
             simp only [evalFormula, evalTerm, hevalTerm1', hevalTerm2', Except.ok.injEq] at heval_f
             have hffeq : assignment'.ff sconf.nextVarId = val1' * val2' :=
               (beq_iff_eq ..).mp heval_f
@@ -649,12 +649,12 @@ theorem seExprDiv_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
                 simpleValMatches_agreesOnFF_preserves assignment assignment' v2 val2'
                   (symEnvVars symEnv) hsub2 hagreeff hm2
               have hevalTerm1' : evalTerm gconf assignment' (simpleSymValToTerm v1)
-                  (specs.map (·.f)) = Except.ok val1' :=
-                evalTerm_simpleSymValToTerm gconf assignment' v1 val1' (specs.map (·.f))
+                  (macrosOf specs) = Except.ok val1' :=
+                evalTerm_simpleSymValToTerm gconf assignment' v1 val1' (macrosOf specs)
                   hsimpleMatch1'
               have hevalTerm2' : evalTerm gconf assignment' (simpleSymValToTerm v2)
-                  (specs.map (·.f)) = Except.ok val2' :=
-                evalTerm_simpleSymValToTerm gconf assignment' v2 val2' (specs.map (·.f))
+                  (macrosOf specs) = Except.ok val2' :=
+                evalTerm_simpleSymValToTerm gconf assignment' v2 val2' (macrosOf specs)
                   hsimpleMatch2'
               have hffeval : assignment'.ff sconf.nextVarId = val1' / val2' := by
                 simp [hassignment'_def]
@@ -674,11 +674,11 @@ theorem seExprDiv_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
             obtain ⟨val2', hval2', hm2'⟩ :=
               resolveSimpleExpr_correct symEnv e2 env assignment' v2 hmatch' hres2
             have hevalTerm1' : evalTerm gconf assignment' (simpleSymValToTerm v1)
-                (specs.map (·.f)) = Except.ok val1' :=
-              evalTerm_simpleSymValToTerm gconf assignment' v1 val1' (specs.map (·.f)) hm1'
+                (macrosOf specs) = Except.ok val1' :=
+              evalTerm_simpleSymValToTerm gconf assignment' v1 val1' (macrosOf specs) hm1'
             have hevalTerm2' : evalTerm gconf assignment' (simpleSymValToTerm v2)
-                (specs.map (·.f)) = Except.ok val2' :=
-              evalTerm_simpleSymValToTerm gconf assignment' v2 val2' (specs.map (·.f)) hm2'
+                (macrosOf specs) = Except.ok val2' :=
+              evalTerm_simpleSymValToTerm gconf assignment' v2 val2' (macrosOf specs) hm2'
             by_cases hz : val2' = 0
             · exfalso
               simp [evalFormula, evalTerm, hevalTerm2', hz] at heval_f
@@ -861,13 +861,13 @@ theorem seExprPowWithConstantExponent_correct {c : ZKConfig} (gconf : GlobalConf
               simpleValMatches_agreesOnFF_preserves assignment assignment' base val1
                 (symEnvVars symEnv) hsub1 hagreeff hm1
             have hevalTerm1' : evalTerm gconf assignment' (simpleSymValToTerm base)
-                (specs.map (·.f)) = Except.ok val1 :=
-              evalTerm_simpleSymValToTerm gconf assignment' base val1 (specs.map (·.f))
+                (macrosOf specs) = Except.ok val1 :=
+              evalTerm_simpleSymValToTerm gconf assignment' base val1 (macrosOf specs)
                 hsimpleMatch1'
             have hevalPow' : evalTerm gconf assignment'
-                (ffTermPow (simpleSymValToTerm base) power.val) (specs.map (·.f))
+                (ffTermPow (simpleSymValToTerm base) power.val) (macrosOf specs)
                 = Except.ok (val1 ^ power.val) :=
-              ffTermPow_correct gconf assignment' (specs.map (·.f)) (simpleSymValToTerm base)
+              ffTermPow_correct gconf assignment' (macrosOf specs) (simpleSymValToTerm base)
                 val1 hevalTerm1' power.val
             have hffeval : assignment'.ff sconf.nextVarId = val1 ^ power.val := by
               simp [hassignment'_def]
@@ -884,12 +884,12 @@ theorem seExprPowWithConstantExponent_correct {c : ZKConfig} (gconf : GlobalConf
             obtain ⟨val1, hval1, hm1'⟩ :=
               resolveSimpleExpr_correct symEnv e1 env assignment' base hmatch' hres1
             have hevalTerm1' : evalTerm gconf assignment' (simpleSymValToTerm base)
-                (specs.map (·.f)) = Except.ok val1 :=
-              evalTerm_simpleSymValToTerm gconf assignment' base val1 (specs.map (·.f)) hm1'
+                (macrosOf specs) = Except.ok val1 :=
+              evalTerm_simpleSymValToTerm gconf assignment' base val1 (macrosOf specs) hm1'
             have hevalPow' : evalTerm gconf assignment'
-                (ffTermPow (simpleSymValToTerm base) power.val) (specs.map (·.f))
+                (ffTermPow (simpleSymValToTerm base) power.val) (macrosOf specs)
                 = Except.ok (val1 ^ power.val) :=
-              ffTermPow_correct gconf assignment' (specs.map (·.f)) (simpleSymValToTerm base)
+              ffTermPow_correct gconf assignment' (macrosOf specs) (simpleSymValToTerm base)
                 val1 hevalTerm1' power.val
             simp only [evalFormula, evalTerm, hevalPow', Except.ok.injEq, beq_iff_eq] at heval_f
             refine ⟨val1 ^ power.val, ?_, hmatch', ?_⟩
@@ -1931,26 +1931,26 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
               have hframebool : ∀ n, Var.boolv n ∉ (ffVarsOfFormula fExpr ∪ bVarsOfFormula fExpr) →
                   assignment'.bool n = assignment.bool n := fun n _ => rfl
               have hAterm_eval : evalTerm gconf assignment' (simpleSymValToTerm A)
-                  (specs.map (·.f)) = Except.ok Aval := by
+                  (macrosOf specs) = Except.ok Aval := by
                 have hmA' : simpleValMatches assignment' A Aval :=
                   simpleValMatches_agreesOnFF_preserves assignment assignment' A Aval
                     (symEnvVars symEnv) hsubA hagreeff hmA
-                exact evalTerm_simpleSymValToTerm gconf assignment' A Aval (specs.map (·.f)) hmA'
+                exact evalTerm_simpleSymValToTerm gconf assignment' A Aval (macrosOf specs) hmA'
               have hqeval : assignment'.ff sconf.nextVarId = ((Aval.val / B.val : Nat) : FF c) := by
                 simp [hassignment'_def]
               have hreval : assignment'.ff (sconf.nextVarId + 1)
                   = ((Aval.val % B.val : Nat) : FF c) := by
                 simp [hassignment'_def]
-              have heqn_true : evalFormula gconf assignment' eqnExpr (specs.map (·.f))
+              have heqn_true : evalFormula gconf assignment' eqnExpr (macrosOf specs)
                   = Except.ok true := by
                 rw [heqnExpr_def]
                 simp only [evalFormula, evalTerm, hAterm_eval, hqeval, hreval]
                 rw [cast_div_add_mod_eq' Aval.val B, ZMod.natCast_rightInverse Aval]
                 simp
-              have hrRange_true : evalFormula gconf assignment' rRangeExpr (specs.map (·.f))
+              have hrRange_true : evalFormula gconf assignment' rRangeExpr (macrosOf specs)
                   = Except.ok true := by
                 rw [hrRangeExpr_def]
-                rw [evalFormula_range_iff gconf assignment' (specs.map (·.f))
+                rw [evalFormula_range_iff gconf assignment' (macrosOf specs)
                   (FFTerm.var (sconf.nextVarId + 1)) 0 (B.val - 1 : FF c)
                   (((Aval.val % B.val : Nat) : FF c)) (by simp only [evalTerm, hreval])]
                 have h0 : toSigned (0 : FF c) = 0 := by
@@ -1976,10 +1976,10 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                 ?_⟩
               · rw [hfExpr_def]
                 by_cases hAlow : Aval.val < c.midpoint
-                · have hisLow_true : evalFormula gconf assignment' isLowExpr (specs.map (·.f))
+                · have hisLow_true : evalFormula gconf assignment' isLowExpr (macrosOf specs)
                       = Except.ok true := by
                     rw [hisLowExpr_def]
-                    rw [evalFormula_range_iff gconf assignment' (specs.map (·.f))
+                    rw [evalFormula_range_iff gconf assignment' (macrosOf specs)
                       (simpleSymValToTerm A) 0 (c.midpoint - 1 : FF c) Aval hAterm_eval]
                     have h0 : toSigned (0 : FF c) = 0 := by
                       have : (0 : FF c) = ((0 : Nat) : FF c) := by norm_num
@@ -1993,10 +1993,10 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                     rw [h0, hmid1, toSigned_of_val_lt_midpoint Aval hAlow]
                     exact ⟨Int.ofNat_nonneg _, by exact_mod_cast (by omega : Aval.val ≤
                       c.midpoint - 1)⟩
-                  have hqLow_true : evalFormula gconf assignment' qLowExpr (specs.map (·.f))
+                  have hqLow_true : evalFormula gconf assignment' qLowExpr (macrosOf specs)
                       = Except.ok true := by
                     rw [hqLowExpr_def]
-                    rw [evalFormula_range_iff gconf assignment' (specs.map (·.f))
+                    rw [evalFormula_range_iff gconf assignment' (macrosOf specs)
                       (FFTerm.var sconf.nextVarId) 0 (((c.midpoint - 1) / B.val : Nat) : FF c)
                       (((Aval.val / B.val : Nat) : FF c)) (by simp only [evalTerm, hqeval])]
                     have h0 : toSigned (0 : FF c) = 0 := by
@@ -2015,21 +2015,21 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                       toSigned_natCast_of_lt _ (by omega) (by omega)
                     rw [h0, huLo, hQval]
                     exact ⟨Int.ofNat_nonneg _, by exact_mod_cast hQdvd⟩
-                  refine evalFormula_ite_true gconf assignment' (specs.map (·.f)) isLowExpr
+                  refine evalFormula_ite_true gconf assignment' (macrosOf specs) isLowExpr
                     lowBranchExpr highBranchExpr hisLow_true ?_
                   rw [hlowBranchExpr_def]
-                  exact evalFormula_and_intro gconf assignment' (specs.map (·.f)) eqnExpr
+                  exact evalFormula_and_intro gconf assignment' (macrosOf specs) eqnExpr
                     (FFFormula.and rRangeExpr qLowExpr) heqn_true
-                    (evalFormula_and_intro gconf assignment' (specs.map (·.f)) rRangeExpr qLowExpr
+                    (evalFormula_and_intro gconf assignment' (macrosOf specs) rRangeExpr qLowExpr
                       hrRange_true hqLow_true)
-                · have hisLow_false : evalFormula gconf assignment' isLowExpr (specs.map (·.f))
+                · have hisLow_false : evalFormula gconf assignment' isLowExpr (macrosOf specs)
                       = Except.ok false := by
                     rw [hisLowExpr_def]
-                    have hiff := evalFormula_range_iff gconf assignment' (specs.map (·.f))
+                    have hiff := evalFormula_range_iff gconf assignment' (macrosOf specs)
                       (simpleSymValToTerm A) 0 (c.midpoint - 1 : FF c) Aval hAterm_eval
                     cases hres : evalFormula gconf assignment'
                         (FFFormula.range (simpleSymValToTerm A) 0 (c.midpoint - 1 : FF c))
-                        (specs.map (·.f)) with
+                        (macrosOf specs) with
                     | error msg =>
                         simp [evalFormula, hAterm_eval] at hres
                     | ok b =>
@@ -2055,10 +2055,10 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                               omega
                             omega
                         | false => rfl
-                  have hqHigh_true : evalFormula gconf assignment' qHighExpr (specs.map (·.f))
+                  have hqHigh_true : evalFormula gconf assignment' qHighExpr (macrosOf specs)
                       = Except.ok true := by
                     rw [hqHighExpr_def]
-                    rw [evalFormula_range_iff gconf assignment' (specs.map (·.f))
+                    rw [evalFormula_range_iff gconf assignment' (macrosOf specs)
                       (FFTerm.var sconf.nextVarId) ((c.midpoint / B.val : Nat) : FF c)
                       (((c.p - 1) / B.val : Nat) : FF c) (((Aval.val / B.val : Nat) : FF c))
                       (by simp only [evalTerm, hqeval])]
@@ -2080,12 +2080,12 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                       toSigned_natCast_of_lt _ (by omega) (by omega)
                     rw [hlo, hhi, hQval]
                     exact ⟨by exact_mod_cast hAvalB_ge_lo, by exact_mod_cast hAvalB_le_hi⟩
-                  refine evalFormula_ite_false gconf assignment' (specs.map (·.f)) isLowExpr
+                  refine evalFormula_ite_false gconf assignment' (macrosOf specs) isLowExpr
                     lowBranchExpr highBranchExpr hisLow_false ?_
                   rw [hhighBranchExpr_def]
-                  exact evalFormula_and_intro gconf assignment' (specs.map (·.f)) eqnExpr
+                  exact evalFormula_and_intro gconf assignment' (macrosOf specs) eqnExpr
                     (FFFormula.and rRangeExpr qHighExpr) heqn_true
-                    (evalFormula_and_intro gconf assignment' (specs.map (·.f)) rRangeExpr qHighExpr
+                    (evalFormula_and_intro gconf assignment' (macrosOf specs) rRangeExpr qHighExpr
                       hrRange_true hqHigh_true)
               · simp only [simpleValMatches, hqeval]
                 exact hval
@@ -2097,18 +2097,18 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
               have hB' := tryEvalSimpleExprToFFValue_correct symEnv e2 env assignment' B hmatch'
                 hB
               have hAterm_eval : evalTerm gconf assignment' (simpleSymValToTerm A)
-                  (specs.map (·.f)) = Except.ok Aval :=
-                evalTerm_simpleSymValToTerm gconf assignment' A Aval (specs.map (·.f)) hmA'
+                  (macrosOf specs) = Except.ok Aval :=
+                evalTerm_simpleSymValToTerm gconf assignment' A Aval (macrosOf specs) hmA'
               have hrange_extract : ∀ (t : FFVar) (lo hi tval : FF c),
                   lo.val < c.midpoint → hi.val < c.midpoint → assignment'.ff t = tval →
                   evalFormula gconf assignment'
                       (FFFormula.range (FFTerm.var t) lo hi)
-                      (specs.map (·.f)) = Except.ok true →
+                      (macrosOf specs) = Except.ok true →
                   lo.val ≤ tval.val ∧ tval.val ≤ hi.val := by
                 intro t lo hi tval hlo hhi htval heval
-                have hEvalT : evalTerm gconf assignment' (FFTerm.var t) (specs.map (·.f))
+                have hEvalT : evalTerm gconf assignment' (FFTerm.var t) (macrosOf specs)
                     = Except.ok tval := by simp only [evalTerm, htval]
-                rw [evalFormula_range_iff gconf assignment' (specs.map (·.f)) (FFTerm.var t)
+                rw [evalFormula_range_iff gconf assignment' (macrosOf specs) (FFTerm.var t)
                   lo hi tval hEvalT] at heval
                 have hlo_signed : toSigned lo = (lo.val : Int) := toSigned_of_val_lt_midpoint lo hlo
                 have hhi_signed : toSigned hi = (hi.val : Int) := toSigned_of_val_lt_midpoint hi hhi
@@ -2138,10 +2138,10 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
               set Rfield : FF c := assignment'.ff (sconf.nextVarId + 1) with hRfield_def
               have hrhs_eval : evalTerm gconf assignment'
                   (FFTerm.add (FFTerm.mul (FFTerm.var sconf.nextVarId) (FFTerm.val B))
-                    (FFTerm.var (sconf.nextVarId + 1))) (specs.map (·.f))
+                    (FFTerm.var (sconf.nextVarId + 1))) (macrosOf specs)
                   = Except.ok (Qfield * B + Rfield) := by
                 simp only [evalTerm, hQfield_def, hRfield_def]
-              cases hisLow_eval : evalFormula gconf assignment' isLowExpr (specs.map (·.f)) with
+              cases hisLow_eval : evalFormula gconf assignment' isLowExpr (macrosOf specs) with
               | error msg =>
                   rw [hisLowExpr_def] at hisLow_eval
                   simp [evalFormula, hAterm_eval] at hisLow_eval
@@ -2152,10 +2152,10 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                       simp only [if_true] at heval_f
                       rw [hlowBranchExpr_def] at heval_f
                       obtain ⟨heqn, hrest⟩ :=
-                        evalFormula_and_elim gconf assignment' (specs.map (·.f)) eqnExpr
+                        evalFormula_and_elim gconf assignment' (macrosOf specs) eqnExpr
                           (FFFormula.and rRangeExpr qLowExpr) heval_f
                       obtain ⟨hrR, hqR⟩ :=
-                        evalFormula_and_elim gconf assignment' (specs.map (·.f)) rRangeExpr
+                        evalFormula_and_elim gconf assignment' (macrosOf specs) rRangeExpr
                           qLowExpr hrest
                       have hRbound := hrange_extract (sconf.nextVarId + 1) 0 (B.val - 1 : FF c)
                         Rfield hzero_bound hRupper_bound rfl
@@ -2175,7 +2175,7 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                       rw [hzero_eq, hqLow_eq] at hQbound
                       have heqn_field : Aval = Qfield * B + Rfield := by
                         rw [heqnExpr_def] at heqn
-                        exact (evalFormula_eq_iff gconf assignment' (specs.map (·.f))
+                        exact (evalFormula_eq_iff gconf assignment' (macrosOf specs)
                           (simpleSymValToTerm A) _ Aval (Qfield * B + Rfield) hAterm_eval
                           hrhs_eval).mp heqn
                       have hmul : Qfield.val * B.val ≤ (c.midpoint - 1) / B.val * B.val :=
@@ -2201,10 +2201,10 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                       simp only [Bool.false_eq_true, if_false] at heval_f
                       rw [hhighBranchExpr_def] at heval_f
                       obtain ⟨heqn, hrest⟩ :=
-                        evalFormula_and_elim gconf assignment' (specs.map (·.f)) eqnExpr
+                        evalFormula_and_elim gconf assignment' (macrosOf specs) eqnExpr
                           (FFFormula.and rRangeExpr qHighExpr) heval_f
                       obtain ⟨hrR, hqR⟩ :=
-                        evalFormula_and_elim gconf assignment' (specs.map (·.f)) rRangeExpr
+                        evalFormula_and_elim gconf assignment' (macrosOf specs) rRangeExpr
                           qHighExpr hrest
                       have hRbound := hrange_extract (sconf.nextVarId + 1) 0 (B.val - 1 : FF c)
                         Rfield hzero_bound hRupper_bound rfl
@@ -2234,10 +2234,10 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                       have hAval_hi : c.midpoint ≤ Aval.val := by
                         by_contra hcon
                         push_neg at hcon
-                        have htrue : evalFormula gconf assignment' isLowExpr (specs.map (·.f))
+                        have htrue : evalFormula gconf assignment' isLowExpr (macrosOf specs)
                             = Except.ok true := by
                           rw [hisLowExpr_def]
-                          rw [evalFormula_range_iff gconf assignment' (specs.map (·.f))
+                          rw [evalFormula_range_iff gconf assignment' (macrosOf specs)
                             (simpleSymValToTerm A) 0 (c.midpoint - 1 : FF c) Aval hAterm_eval]
                           have h0 : toSigned (0 : FF c) = 0 := by
                             have : (0 : FF c) = ((0 : Nat) : FF c) := by norm_num
@@ -2255,7 +2255,7 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                         simp at hisLow_eval
                       have heqn_field : Aval = Qfield * B + Rfield := by
                         rw [heqnExpr_def] at heqn
-                        exact (evalFormula_eq_iff gconf assignment' (specs.map (·.f))
+                        exact (evalFormula_eq_iff gconf assignment' (macrosOf specs)
                           (simpleSymValToTerm A) _ Aval (Qfield * B + Rfield) hAterm_eval
                           hrhs_eval).mp heqn
                       have hmul : Qfield.val * B.val ≤ (c.p - 1) / B.val * B.val :=
@@ -2424,8 +2424,8 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                   evalUidiv_val, if_neg hBne0] at hval
                 injection hval with hval
                 have hAterm_eval0 : evalTerm gconf assignment (simpleSymValToTerm A)
-                    (specs.map (·.f)) = Except.ok Aval :=
-                  evalTerm_simpleSymValToTerm gconf assignment A Aval (specs.map (·.f)) hmA
+                    (macrosOf specs) = Except.ok Aval :=
+                  evalTerm_simpleSymValToTerm gconf assignment A Aval (macrosOf specs) hmA
                 have hAvalLtP := ZMod.val_lt Aval
                 by_cases hAB : Aval.val < B.val
                 · rw [Nat.div_eq_of_lt hAB] at hval
@@ -2460,20 +2460,20 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                       Var.boolv n ∉ (ffVarsOfFormula fExpr ∪ bVarsOfFormula fExpr) →
                       assignment'.bool n = assignment.bool n := fun n _ => rfl
                   have hAterm_eval : evalTerm gconf assignment' (simpleSymValToTerm A)
-                      (specs.map (·.f)) = Except.ok Aval := by
+                      (macrosOf specs) = Except.ok Aval := by
                     have hmA' : simpleValMatches assignment' A Aval :=
                       simpleValMatches_agreesOnFF_preserves assignment assignment' A Aval
                         (symEnvVars symEnv) hsubA hagreeff hmA
                     exact evalTerm_simpleSymValToTerm gconf assignment' A Aval
-                      (specs.map (·.f)) hmA'
+                      (macrosOf specs) hmA'
                   have hisHighA_false : evalFormula gconf assignment' isHighAExpr
-                      (specs.map (·.f)) = Except.ok false := by
+                      (macrosOf specs) = Except.ok false := by
                     rw [hisHighAExpr_def]
-                    have hiff := evalFormula_range_ge_iff gconf assignment' (specs.map (·.f))
+                    have hiff := evalFormula_range_ge_iff gconf assignment' (macrosOf specs)
                       (simpleSymValToTerm A) B Aval hBge hAterm_eval
                     cases hres : evalFormula gconf assignment'
                         (FFFormula.range (simpleSymValToTerm A) B (-1 : FF c))
-                        (specs.map (·.f)) with
+                        (macrosOf specs) with
                     | error msg => simp [evalFormula, hAterm_eval] at hres
                     | ok b =>
                         cases b with
@@ -2483,15 +2483,15 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                     EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env hagreeff
                       hmatch, ?_⟩
                   · rw [hfExpr_def]
-                    refine evalFormula_ite_false gconf assignment' (specs.map (·.f)) isHighAExpr
+                    refine evalFormula_ite_false gconf assignment' (macrosOf specs) isHighAExpr
                       highBranchExpr lowBranchExpr hisHighA_false ?_
                     rw [hlowBranchExpr_def]
-                    apply evalFormula_and_intro gconf assignment' (specs.map (·.f))
-                    · rw [(evalFormula_eq_iff gconf assignment' (specs.map (·.f))
+                    apply evalFormula_and_intro gconf assignment' (macrosOf specs)
+                    · rw [(evalFormula_eq_iff gconf assignment' (macrosOf specs)
                         (FFTerm.var sconf.nextVarId) (FFTerm.val (0 : FF c)) (0 : FF c) (0 : FF c)
                         (by simp [evalTerm, hassignment'_def])
                         (by simp only [evalTerm])).mpr rfl]
-                    · rw [(evalFormula_eq_iff gconf assignment' (specs.map (·.f))
+                    · rw [(evalFormula_eq_iff gconf assignment' (macrosOf specs)
                         (FFTerm.var (sconf.nextVarId + 1)) (simpleSymValToTerm A) Aval Aval
                         (by simp [evalTerm, hassignment'_def]) hAterm_eval).mpr rfl]
                   · simp only [simpleValMatches, hassignment'_def]; exact_mod_cast hval
@@ -2538,31 +2538,31 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                       Var.boolv n ∉ (ffVarsOfFormula fExpr ∪ bVarsOfFormula fExpr) →
                       assignment'.bool n = assignment.bool n := fun n _ => rfl
                   have hAterm_eval : evalTerm gconf assignment' (simpleSymValToTerm A)
-                      (specs.map (·.f)) = Except.ok Aval := by
+                      (macrosOf specs) = Except.ok Aval := by
                     have hmA' : simpleValMatches assignment' A Aval :=
                       simpleValMatches_agreesOnFF_preserves assignment assignment' A Aval
                         (symEnvVars symEnv) hsubA hagreeff hmA
                     exact evalTerm_simpleSymValToTerm gconf assignment' A Aval
-                      (specs.map (·.f)) hmA'
+                      (macrosOf specs) hmA'
                   have hisHighA_true : evalFormula gconf assignment' isHighAExpr
-                      (specs.map (·.f)) = Except.ok true := by
+                      (macrosOf specs) = Except.ok true := by
                     rw [hisHighAExpr_def]
-                    rw [evalFormula_range_ge_iff gconf assignment' (specs.map (·.f))
+                    rw [evalFormula_range_ge_iff gconf assignment' (macrosOf specs)
                       (simpleSymValToTerm A) B Aval hBge hAterm_eval]
                     omega
                   refine ⟨assignment', hagreeff, hagreebool, hframeff, hframebool, ?_,
                     EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env hagreeff
                       hmatch, ?_⟩
                   · rw [hfExpr_def]
-                    refine evalFormula_ite_true gconf assignment' (specs.map (·.f)) isHighAExpr
+                    refine evalFormula_ite_true gconf assignment' (macrosOf specs) isHighAExpr
                       highBranchExpr lowBranchExpr hisHighA_true ?_
                     rw [hhighBranchExpr_def]
-                    apply evalFormula_and_intro gconf assignment' (specs.map (·.f))
-                    · rw [(evalFormula_eq_iff gconf assignment' (specs.map (·.f))
+                    apply evalFormula_and_intro gconf assignment' (macrosOf specs)
+                    · rw [(evalFormula_eq_iff gconf assignment' (macrosOf specs)
                         (FFTerm.var sconf.nextVarId) (FFTerm.val (1 : FF c)) (1 : FF c) (1 : FF c)
                         (by simp [evalTerm, hassignment'_def])
                         (by simp only [evalTerm])).mpr rfl]
-                    · rw [(evalFormula_eq_iff gconf assignment' (specs.map (·.f))
+                    · rw [(evalFormula_eq_iff gconf assignment' (macrosOf specs)
                         (FFTerm.var (sconf.nextVarId + 1))
                         (FFTerm.sub (simpleSymValToTerm A) (FFTerm.val B)) (Aval - B) (Aval - B)
                         (by simp [evalTerm, hassignment'_def])
@@ -2576,19 +2576,19 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                 have hB' := tryEvalSimpleExprToFFValue_correct symEnv e2 env assignment' B hmatch'
                   hB
                 have hAterm_eval : evalTerm gconf assignment' (simpleSymValToTerm A)
-                    (specs.map (·.f)) = Except.ok Aval :=
-                  evalTerm_simpleSymValToTerm gconf assignment' A Aval (specs.map (·.f)) hmA'
+                    (macrosOf specs) = Except.ok Aval :=
+                  evalTerm_simpleSymValToTerm gconf assignment' A Aval (macrosOf specs) hmA'
                 rw [hfExpr_def] at heval_f
                 set Qfield : FF c := assignment'.ff sconf.nextVarId with hQfield_def
                 set Rfield : FF c := assignment'.ff (sconf.nextVarId + 1) with hRfield_def
                 cases hisHighA_eval : evalFormula gconf assignment' isHighAExpr
-                    (specs.map (·.f)) with
+                    (macrosOf specs) with
                 | error msg =>
                     rw [hisHighAExpr_def] at hisHighA_eval
                     simp [evalFormula, hAterm_eval] at hisHighA_eval
                 | ok b =>
                     simp only [evalFormula, hisHighA_eval] at heval_f
-                    have hAB_iff := evalFormula_range_ge_iff gconf assignment' (specs.map (·.f))
+                    have hAB_iff := evalFormula_range_ge_iff gconf assignment' (macrosOf specs)
                       (simpleSymValToTerm A) B Aval hBge hAterm_eval
                     rw [← hisHighAExpr_def, hisHighA_eval] at hAB_iff
                     cases b with
@@ -2596,17 +2596,17 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                         simp only [if_true] at heval_f
                         rw [hhighBranchExpr_def] at heval_f
                         obtain ⟨heqQ, heqR⟩ :=
-                          evalFormula_and_elim gconf assignment' (specs.map (·.f))
+                          evalFormula_and_elim gconf assignment' (macrosOf specs)
                             (FFFormula.eq (FFTerm.var sconf.nextVarId) (FFTerm.val (1 : FF c)))
                             (FFFormula.eq (FFTerm.var (sconf.nextVarId + 1))
                               (FFTerm.sub (simpleSymValToTerm A) (FFTerm.val B))) heval_f
                         have hQval : Qfield = 1 :=
-                          (evalFormula_eq_iff gconf assignment' (specs.map (·.f))
+                          (evalFormula_eq_iff gconf assignment' (macrosOf specs)
                             (FFTerm.var sconf.nextVarId) (FFTerm.val (1 : FF c)) Qfield
                             (1 : FF c) (by simp only [evalTerm, hQfield_def])
                             (by simp only [evalTerm])).mp heqQ
                         have hRval : Rfield = Aval - B :=
-                          (evalFormula_eq_iff gconf assignment' (specs.map (·.f))
+                          (evalFormula_eq_iff gconf assignment' (macrosOf specs)
                             (FFTerm.var (sconf.nextVarId + 1))
                             (FFTerm.sub (simpleSymValToTerm A) (FFTerm.val B)) Rfield (Aval - B)
                             (by simp only [evalTerm, hRfield_def])
@@ -2634,17 +2634,17 @@ theorem seExprUIDivWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                         simp only [Bool.false_eq_true, if_false] at heval_f
                         rw [hlowBranchExpr_def] at heval_f
                         obtain ⟨heqQ, heqR⟩ :=
-                          evalFormula_and_elim gconf assignment' (specs.map (·.f))
+                          evalFormula_and_elim gconf assignment' (macrosOf specs)
                             (FFFormula.eq (FFTerm.var sconf.nextVarId) (FFTerm.val (0 : FF c)))
                             (FFFormula.eq (FFTerm.var (sconf.nextVarId + 1))
                               (simpleSymValToTerm A)) heval_f
                         have hQval : Qfield = 0 :=
-                          (evalFormula_eq_iff gconf assignment' (specs.map (·.f))
+                          (evalFormula_eq_iff gconf assignment' (macrosOf specs)
                             (FFTerm.var sconf.nextVarId) (FFTerm.val (0 : FF c)) Qfield
                             (0 : FF c) (by simp only [evalTerm, hQfield_def])
                             (by simp only [evalTerm])).mp heqQ
                         have hRval : Rfield = Aval :=
-                          (evalFormula_eq_iff gconf assignment' (specs.map (·.f))
+                          (evalFormula_eq_iff gconf assignment' (macrosOf specs)
                             (FFTerm.var (sconf.nextVarId + 1)) (simpleSymValToTerm A) Rfield Aval
                             (by simp only [evalTerm, hRfield_def]) hAterm_eval).mp heqR
                         refine ⟨Qfield, ?_, hmatch', ?_⟩
@@ -3000,26 +3000,26 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
               have hframebool : ∀ n, Var.boolv n ∉ (ffVarsOfFormula fExpr ∪ bVarsOfFormula fExpr) →
                   assignment'.bool n = assignment.bool n := fun n _ => rfl
               have hAterm_eval : evalTerm gconf assignment' (simpleSymValToTerm A)
-                  (specs.map (·.f)) = Except.ok Aval := by
+                  (macrosOf specs) = Except.ok Aval := by
                 have hmA' : simpleValMatches assignment' A Aval :=
                   simpleValMatches_agreesOnFF_preserves assignment assignment' A Aval
                     (symEnvVars symEnv) hsubA hagreeff hmA
-                exact evalTerm_simpleSymValToTerm gconf assignment' A Aval (specs.map (·.f)) hmA'
+                exact evalTerm_simpleSymValToTerm gconf assignment' A Aval (macrosOf specs) hmA'
               have hqeval : assignment'.ff sconf.nextVarId = ((Aval.val / B.val : Nat) : FF c) := by
                 simp [hassignment'_def]
               have hreval : assignment'.ff (sconf.nextVarId + 1)
                   = ((Aval.val % B.val : Nat) : FF c) := by
                 simp [hassignment'_def]
-              have heqn_true : evalFormula gconf assignment' eqnExpr (specs.map (·.f))
+              have heqn_true : evalFormula gconf assignment' eqnExpr (macrosOf specs)
                   = Except.ok true := by
                 rw [heqnExpr_def]
                 simp only [evalFormula, evalTerm, hAterm_eval, hqeval, hreval]
                 rw [cast_div_add_mod_eq' Aval.val B, ZMod.natCast_rightInverse Aval]
                 simp
-              have hrRange_true : evalFormula gconf assignment' rRangeExpr (specs.map (·.f))
+              have hrRange_true : evalFormula gconf assignment' rRangeExpr (macrosOf specs)
                   = Except.ok true := by
                 rw [hrRangeExpr_def]
-                rw [evalFormula_range_iff gconf assignment' (specs.map (·.f))
+                rw [evalFormula_range_iff gconf assignment' (macrosOf specs)
                   (FFTerm.var (sconf.nextVarId + 1)) 0 (B.val - 1 : FF c)
                   (((Aval.val % B.val : Nat) : FF c)) (by simp only [evalTerm, hreval])]
                 have h0 : toSigned (0 : FF c) = 0 := by
@@ -3045,10 +3045,10 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                 ?_⟩
               · rw [hfExpr_def]
                 by_cases hAlow : Aval.val < c.midpoint
-                · have hisLow_true : evalFormula gconf assignment' isLowExpr (specs.map (·.f))
+                · have hisLow_true : evalFormula gconf assignment' isLowExpr (macrosOf specs)
                       = Except.ok true := by
                     rw [hisLowExpr_def]
-                    rw [evalFormula_range_iff gconf assignment' (specs.map (·.f))
+                    rw [evalFormula_range_iff gconf assignment' (macrosOf specs)
                       (simpleSymValToTerm A) 0 (c.midpoint - 1 : FF c) Aval hAterm_eval]
                     have h0 : toSigned (0 : FF c) = 0 := by
                       have : (0 : FF c) = ((0 : Nat) : FF c) := by norm_num
@@ -3062,10 +3062,10 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                     rw [h0, hmid1, toSigned_of_val_lt_midpoint Aval hAlow]
                     exact ⟨Int.ofNat_nonneg _, by exact_mod_cast (by omega : Aval.val ≤
                       c.midpoint - 1)⟩
-                  have hqLow_true : evalFormula gconf assignment' qLowExpr (specs.map (·.f))
+                  have hqLow_true : evalFormula gconf assignment' qLowExpr (macrosOf specs)
                       = Except.ok true := by
                     rw [hqLowExpr_def]
-                    rw [evalFormula_range_iff gconf assignment' (specs.map (·.f))
+                    rw [evalFormula_range_iff gconf assignment' (macrosOf specs)
                       (FFTerm.var sconf.nextVarId) 0 (((c.midpoint - 1) / B.val : Nat) : FF c)
                       (((Aval.val / B.val : Nat) : FF c)) (by simp only [evalTerm, hqeval])]
                     have h0 : toSigned (0 : FF c) = 0 := by
@@ -3084,21 +3084,21 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                       toSigned_natCast_of_lt _ (by omega) (by omega)
                     rw [h0, huLo, hQval]
                     exact ⟨Int.ofNat_nonneg _, by exact_mod_cast hQdvd⟩
-                  refine evalFormula_ite_true gconf assignment' (specs.map (·.f)) isLowExpr
+                  refine evalFormula_ite_true gconf assignment' (macrosOf specs) isLowExpr
                     lowBranchExpr highBranchExpr hisLow_true ?_
                   rw [hlowBranchExpr_def]
-                  exact evalFormula_and_intro gconf assignment' (specs.map (·.f)) eqnExpr
+                  exact evalFormula_and_intro gconf assignment' (macrosOf specs) eqnExpr
                     (FFFormula.and rRangeExpr qLowExpr) heqn_true
-                    (evalFormula_and_intro gconf assignment' (specs.map (·.f)) rRangeExpr qLowExpr
+                    (evalFormula_and_intro gconf assignment' (macrosOf specs) rRangeExpr qLowExpr
                       hrRange_true hqLow_true)
-                · have hisLow_false : evalFormula gconf assignment' isLowExpr (specs.map (·.f))
+                · have hisLow_false : evalFormula gconf assignment' isLowExpr (macrosOf specs)
                       = Except.ok false := by
                     rw [hisLowExpr_def]
-                    have hiff := evalFormula_range_iff gconf assignment' (specs.map (·.f))
+                    have hiff := evalFormula_range_iff gconf assignment' (macrosOf specs)
                       (simpleSymValToTerm A) 0 (c.midpoint - 1 : FF c) Aval hAterm_eval
                     cases hres : evalFormula gconf assignment'
                         (FFFormula.range (simpleSymValToTerm A) 0 (c.midpoint - 1 : FF c))
-                        (specs.map (·.f)) with
+                        (macrosOf specs) with
                     | error msg =>
                         simp [evalFormula, hAterm_eval] at hres
                     | ok b =>
@@ -3124,10 +3124,10 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                               omega
                             omega
                         | false => rfl
-                  have hqHigh_true : evalFormula gconf assignment' qHighExpr (specs.map (·.f))
+                  have hqHigh_true : evalFormula gconf assignment' qHighExpr (macrosOf specs)
                       = Except.ok true := by
                     rw [hqHighExpr_def]
-                    rw [evalFormula_range_iff gconf assignment' (specs.map (·.f))
+                    rw [evalFormula_range_iff gconf assignment' (macrosOf specs)
                       (FFTerm.var sconf.nextVarId) ((c.midpoint / B.val : Nat) : FF c)
                       (((c.p - 1) / B.val : Nat) : FF c) (((Aval.val / B.val : Nat) : FF c))
                       (by simp only [evalTerm, hqeval])]
@@ -3149,12 +3149,12 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                       toSigned_natCast_of_lt _ (by omega) (by omega)
                     rw [hlo, hhi, hQval]
                     exact ⟨by exact_mod_cast hAvalB_ge_lo, by exact_mod_cast hAvalB_le_hi⟩
-                  refine evalFormula_ite_false gconf assignment' (specs.map (·.f)) isLowExpr
+                  refine evalFormula_ite_false gconf assignment' (macrosOf specs) isLowExpr
                     lowBranchExpr highBranchExpr hisLow_false ?_
                   rw [hhighBranchExpr_def]
-                  exact evalFormula_and_intro gconf assignment' (specs.map (·.f)) eqnExpr
+                  exact evalFormula_and_intro gconf assignment' (macrosOf specs) eqnExpr
                     (FFFormula.and rRangeExpr qHighExpr) heqn_true
-                    (evalFormula_and_intro gconf assignment' (specs.map (·.f)) rRangeExpr qHighExpr
+                    (evalFormula_and_intro gconf assignment' (macrosOf specs) rRangeExpr qHighExpr
                       hrRange_true hqHigh_true)
               · simp only [simpleValMatches, hreval]
                 exact hval
@@ -3166,18 +3166,18 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
               have hB' := tryEvalSimpleExprToFFValue_correct symEnv e2 env assignment' B hmatch'
                 hB
               have hAterm_eval : evalTerm gconf assignment' (simpleSymValToTerm A)
-                  (specs.map (·.f)) = Except.ok Aval :=
-                evalTerm_simpleSymValToTerm gconf assignment' A Aval (specs.map (·.f)) hmA'
+                  (macrosOf specs) = Except.ok Aval :=
+                evalTerm_simpleSymValToTerm gconf assignment' A Aval (macrosOf specs) hmA'
               have hrange_extract : ∀ (t : FFVar) (lo hi tval : FF c),
                   lo.val < c.midpoint → hi.val < c.midpoint → assignment'.ff t = tval →
                   evalFormula gconf assignment'
                       (FFFormula.range (FFTerm.var t) lo hi)
-                      (specs.map (·.f)) = Except.ok true →
+                      (macrosOf specs) = Except.ok true →
                   lo.val ≤ tval.val ∧ tval.val ≤ hi.val := by
                 intro t lo hi tval hlo hhi htval heval
-                have hEvalT : evalTerm gconf assignment' (FFTerm.var t) (specs.map (·.f))
+                have hEvalT : evalTerm gconf assignment' (FFTerm.var t) (macrosOf specs)
                     = Except.ok tval := by simp only [evalTerm, htval]
-                rw [evalFormula_range_iff gconf assignment' (specs.map (·.f)) (FFTerm.var t)
+                rw [evalFormula_range_iff gconf assignment' (macrosOf specs) (FFTerm.var t)
                   lo hi tval hEvalT] at heval
                 have hlo_signed : toSigned lo = (lo.val : Int) := toSigned_of_val_lt_midpoint lo hlo
                 have hhi_signed : toSigned hi = (hi.val : Int) := toSigned_of_val_lt_midpoint hi hhi
@@ -3207,10 +3207,10 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
               set Rfield : FF c := assignment'.ff (sconf.nextVarId + 1) with hRfield_def
               have hrhs_eval : evalTerm gconf assignment'
                   (FFTerm.add (FFTerm.mul (FFTerm.var sconf.nextVarId) (FFTerm.val B))
-                    (FFTerm.var (sconf.nextVarId + 1))) (specs.map (·.f))
+                    (FFTerm.var (sconf.nextVarId + 1))) (macrosOf specs)
                   = Except.ok (Qfield * B + Rfield) := by
                 simp only [evalTerm, hQfield_def, hRfield_def]
-              cases hisLow_eval : evalFormula gconf assignment' isLowExpr (specs.map (·.f)) with
+              cases hisLow_eval : evalFormula gconf assignment' isLowExpr (macrosOf specs) with
               | error msg =>
                   rw [hisLowExpr_def] at hisLow_eval
                   simp [evalFormula, hAterm_eval] at hisLow_eval
@@ -3221,10 +3221,10 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                       simp only [if_true] at heval_f
                       rw [hlowBranchExpr_def] at heval_f
                       obtain ⟨heqn, hrest⟩ :=
-                        evalFormula_and_elim gconf assignment' (specs.map (·.f)) eqnExpr
+                        evalFormula_and_elim gconf assignment' (macrosOf specs) eqnExpr
                           (FFFormula.and rRangeExpr qLowExpr) heval_f
                       obtain ⟨hrR, hqR⟩ :=
-                        evalFormula_and_elim gconf assignment' (specs.map (·.f)) rRangeExpr
+                        evalFormula_and_elim gconf assignment' (macrosOf specs) rRangeExpr
                           qLowExpr hrest
                       have hRbound := hrange_extract (sconf.nextVarId + 1) 0 (B.val - 1 : FF c)
                         Rfield hzero_bound hRupper_bound rfl
@@ -3244,7 +3244,7 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                       rw [hzero_eq, hqLow_eq] at hQbound
                       have heqn_field : Aval = Qfield * B + Rfield := by
                         rw [heqnExpr_def] at heqn
-                        exact (evalFormula_eq_iff gconf assignment' (specs.map (·.f))
+                        exact (evalFormula_eq_iff gconf assignment' (macrosOf specs)
                           (simpleSymValToTerm A) _ Aval (Qfield * B + Rfield) hAterm_eval
                           hrhs_eval).mp heqn
                       have hmul : Qfield.val * B.val ≤ (c.midpoint - 1) / B.val * B.val :=
@@ -3270,10 +3270,10 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                       simp only [Bool.false_eq_true, if_false] at heval_f
                       rw [hhighBranchExpr_def] at heval_f
                       obtain ⟨heqn, hrest⟩ :=
-                        evalFormula_and_elim gconf assignment' (specs.map (·.f)) eqnExpr
+                        evalFormula_and_elim gconf assignment' (macrosOf specs) eqnExpr
                           (FFFormula.and rRangeExpr qHighExpr) heval_f
                       obtain ⟨hrR, hqR⟩ :=
-                        evalFormula_and_elim gconf assignment' (specs.map (·.f)) rRangeExpr
+                        evalFormula_and_elim gconf assignment' (macrosOf specs) rRangeExpr
                           qHighExpr hrest
                       have hRbound := hrange_extract (sconf.nextVarId + 1) 0 (B.val - 1 : FF c)
                         Rfield hzero_bound hRupper_bound rfl
@@ -3303,10 +3303,10 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                       have hAval_hi : c.midpoint ≤ Aval.val := by
                         by_contra hcon
                         push_neg at hcon
-                        have htrue : evalFormula gconf assignment' isLowExpr (specs.map (·.f))
+                        have htrue : evalFormula gconf assignment' isLowExpr (macrosOf specs)
                             = Except.ok true := by
                           rw [hisLowExpr_def]
-                          rw [evalFormula_range_iff gconf assignment' (specs.map (·.f))
+                          rw [evalFormula_range_iff gconf assignment' (macrosOf specs)
                             (simpleSymValToTerm A) 0 (c.midpoint - 1 : FF c) Aval hAterm_eval]
                           have h0 : toSigned (0 : FF c) = 0 := by
                             have : (0 : FF c) = ((0 : Nat) : FF c) := by norm_num
@@ -3324,7 +3324,7 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                         simp at hisLow_eval
                       have heqn_field : Aval = Qfield * B + Rfield := by
                         rw [heqnExpr_def] at heqn
-                        exact (evalFormula_eq_iff gconf assignment' (specs.map (·.f))
+                        exact (evalFormula_eq_iff gconf assignment' (macrosOf specs)
                           (simpleSymValToTerm A) _ Aval (Qfield * B + Rfield) hAterm_eval
                           hrhs_eval).mp heqn
                       have hmul : Qfield.val * B.val ≤ (c.p - 1) / B.val * B.val :=
@@ -3493,8 +3493,8 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                   evalUimod_val, if_neg hBne0] at hval
                 injection hval with hval
                 have hAterm_eval0 : evalTerm gconf assignment (simpleSymValToTerm A)
-                    (specs.map (·.f)) = Except.ok Aval :=
-                  evalTerm_simpleSymValToTerm gconf assignment A Aval (specs.map (·.f)) hmA
+                    (macrosOf specs) = Except.ok Aval :=
+                  evalTerm_simpleSymValToTerm gconf assignment A Aval (macrosOf specs) hmA
                 have hAvalLtP := ZMod.val_lt Aval
                 by_cases hAB : Aval.val < B.val
                 · rw [Nat.mod_eq_of_lt hAB, ZMod.natCast_rightInverse Aval] at hval
@@ -3529,20 +3529,20 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                       Var.boolv n ∉ (ffVarsOfFormula fExpr ∪ bVarsOfFormula fExpr) →
                       assignment'.bool n = assignment.bool n := fun n _ => rfl
                   have hAterm_eval : evalTerm gconf assignment' (simpleSymValToTerm A)
-                      (specs.map (·.f)) = Except.ok Aval := by
+                      (macrosOf specs) = Except.ok Aval := by
                     have hmA' : simpleValMatches assignment' A Aval :=
                       simpleValMatches_agreesOnFF_preserves assignment assignment' A Aval
                         (symEnvVars symEnv) hsubA hagreeff hmA
                     exact evalTerm_simpleSymValToTerm gconf assignment' A Aval
-                      (specs.map (·.f)) hmA'
+                      (macrosOf specs) hmA'
                   have hisHighA_false : evalFormula gconf assignment' isHighAExpr
-                      (specs.map (·.f)) = Except.ok false := by
+                      (macrosOf specs) = Except.ok false := by
                     rw [hisHighAExpr_def]
-                    have hiff := evalFormula_range_ge_iff gconf assignment' (specs.map (·.f))
+                    have hiff := evalFormula_range_ge_iff gconf assignment' (macrosOf specs)
                       (simpleSymValToTerm A) B Aval hBge hAterm_eval
                     cases hres : evalFormula gconf assignment'
                         (FFFormula.range (simpleSymValToTerm A) B (-1 : FF c))
-                        (specs.map (·.f)) with
+                        (macrosOf specs) with
                     | error msg => simp [evalFormula, hAterm_eval] at hres
                     | ok b =>
                         cases b with
@@ -3552,15 +3552,15 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                     EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env hagreeff
                       hmatch, ?_⟩
                   · rw [hfExpr_def]
-                    refine evalFormula_ite_false gconf assignment' (specs.map (·.f)) isHighAExpr
+                    refine evalFormula_ite_false gconf assignment' (macrosOf specs) isHighAExpr
                       highBranchExpr lowBranchExpr hisHighA_false ?_
                     rw [hlowBranchExpr_def]
-                    apply evalFormula_and_intro gconf assignment' (specs.map (·.f))
-                    · rw [(evalFormula_eq_iff gconf assignment' (specs.map (·.f))
+                    apply evalFormula_and_intro gconf assignment' (macrosOf specs)
+                    · rw [(evalFormula_eq_iff gconf assignment' (macrosOf specs)
                         (FFTerm.var sconf.nextVarId) (FFTerm.val (0 : FF c)) (0 : FF c) (0 : FF c)
                         (by simp [evalTerm, hassignment'_def])
                         (by simp only [evalTerm])).mpr rfl]
-                    · rw [(evalFormula_eq_iff gconf assignment' (specs.map (·.f))
+                    · rw [(evalFormula_eq_iff gconf assignment' (macrosOf specs)
                         (FFTerm.var (sconf.nextVarId + 1)) (simpleSymValToTerm A) Aval Aval
                         (by simp [evalTerm, hassignment'_def]) hAterm_eval).mpr rfl]
                   · simp [simpleValMatches, hassignment'_def, hval]
@@ -3608,31 +3608,31 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                       Var.boolv n ∉ (ffVarsOfFormula fExpr ∪ bVarsOfFormula fExpr) →
                       assignment'.bool n = assignment.bool n := fun n _ => rfl
                   have hAterm_eval : evalTerm gconf assignment' (simpleSymValToTerm A)
-                      (specs.map (·.f)) = Except.ok Aval := by
+                      (macrosOf specs) = Except.ok Aval := by
                     have hmA' : simpleValMatches assignment' A Aval :=
                       simpleValMatches_agreesOnFF_preserves assignment assignment' A Aval
                         (symEnvVars symEnv) hsubA hagreeff hmA
                     exact evalTerm_simpleSymValToTerm gconf assignment' A Aval
-                      (specs.map (·.f)) hmA'
+                      (macrosOf specs) hmA'
                   have hisHighA_true : evalFormula gconf assignment' isHighAExpr
-                      (specs.map (·.f)) = Except.ok true := by
+                      (macrosOf specs) = Except.ok true := by
                     rw [hisHighAExpr_def]
-                    rw [evalFormula_range_ge_iff gconf assignment' (specs.map (·.f))
+                    rw [evalFormula_range_ge_iff gconf assignment' (macrosOf specs)
                       (simpleSymValToTerm A) B Aval hBge hAterm_eval]
                     omega
                   refine ⟨assignment', hagreeff, hagreebool, hframeff, hframebool, ?_,
                     EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env hagreeff
                       hmatch, ?_⟩
                   · rw [hfExpr_def]
-                    refine evalFormula_ite_true gconf assignment' (specs.map (·.f)) isHighAExpr
+                    refine evalFormula_ite_true gconf assignment' (macrosOf specs) isHighAExpr
                       highBranchExpr lowBranchExpr hisHighA_true ?_
                     rw [hhighBranchExpr_def]
-                    apply evalFormula_and_intro gconf assignment' (specs.map (·.f))
-                    · rw [(evalFormula_eq_iff gconf assignment' (specs.map (·.f))
+                    apply evalFormula_and_intro gconf assignment' (macrosOf specs)
+                    · rw [(evalFormula_eq_iff gconf assignment' (macrosOf specs)
                         (FFTerm.var sconf.nextVarId) (FFTerm.val (1 : FF c)) (1 : FF c) (1 : FF c)
                         (by simp [evalTerm, hassignment'_def])
                         (by simp only [evalTerm])).mpr rfl]
-                    · rw [(evalFormula_eq_iff gconf assignment' (specs.map (·.f))
+                    · rw [(evalFormula_eq_iff gconf assignment' (macrosOf specs)
                         (FFTerm.var (sconf.nextVarId + 1))
                         (FFTerm.sub (simpleSymValToTerm A) (FFTerm.val B)) (Aval - B) (Aval - B)
                         (by simp [evalTerm, hassignment'_def])
@@ -3646,19 +3646,19 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                 have hB' := tryEvalSimpleExprToFFValue_correct symEnv e2 env assignment' B hmatch'
                   hB
                 have hAterm_eval : evalTerm gconf assignment' (simpleSymValToTerm A)
-                    (specs.map (·.f)) = Except.ok Aval :=
-                  evalTerm_simpleSymValToTerm gconf assignment' A Aval (specs.map (·.f)) hmA'
+                    (macrosOf specs) = Except.ok Aval :=
+                  evalTerm_simpleSymValToTerm gconf assignment' A Aval (macrosOf specs) hmA'
                 rw [hfExpr_def] at heval_f
                 set Qfield : FF c := assignment'.ff sconf.nextVarId with hQfield_def
                 set Rfield : FF c := assignment'.ff (sconf.nextVarId + 1) with hRfield_def
                 cases hisHighA_eval : evalFormula gconf assignment' isHighAExpr
-                    (specs.map (·.f)) with
+                    (macrosOf specs) with
                 | error msg =>
                     rw [hisHighAExpr_def] at hisHighA_eval
                     simp [evalFormula, hAterm_eval] at hisHighA_eval
                 | ok b =>
                     simp only [evalFormula, hisHighA_eval] at heval_f
-                    have hAB_iff := evalFormula_range_ge_iff gconf assignment' (specs.map (·.f))
+                    have hAB_iff := evalFormula_range_ge_iff gconf assignment' (macrosOf specs)
                       (simpleSymValToTerm A) B Aval hBge hAterm_eval
                     rw [← hisHighAExpr_def, hisHighA_eval] at hAB_iff
                     cases b with
@@ -3666,17 +3666,17 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                         simp only [if_true] at heval_f
                         rw [hhighBranchExpr_def] at heval_f
                         obtain ⟨heqQ, heqR⟩ :=
-                          evalFormula_and_elim gconf assignment' (specs.map (·.f))
+                          evalFormula_and_elim gconf assignment' (macrosOf specs)
                             (FFFormula.eq (FFTerm.var sconf.nextVarId) (FFTerm.val (1 : FF c)))
                             (FFFormula.eq (FFTerm.var (sconf.nextVarId + 1))
                               (FFTerm.sub (simpleSymValToTerm A) (FFTerm.val B))) heval_f
                         have hQval : Qfield = 1 :=
-                          (evalFormula_eq_iff gconf assignment' (specs.map (·.f))
+                          (evalFormula_eq_iff gconf assignment' (macrosOf specs)
                             (FFTerm.var sconf.nextVarId) (FFTerm.val (1 : FF c)) Qfield
                             (1 : FF c) (by simp only [evalTerm, hQfield_def])
                             (by simp only [evalTerm])).mp heqQ
                         have hRval : Rfield = Aval - B :=
-                          (evalFormula_eq_iff gconf assignment' (specs.map (·.f))
+                          (evalFormula_eq_iff gconf assignment' (macrosOf specs)
                             (FFTerm.var (sconf.nextVarId + 1))
                             (FFTerm.sub (simpleSymValToTerm A) (FFTerm.val B)) Rfield (Aval - B)
                             (by simp only [evalTerm, hRfield_def])
@@ -3705,17 +3705,17 @@ theorem seExprUIModWithConstantDivisor_correct {c : ZKConfig} (gconf : GlobalCon
                         simp only [Bool.false_eq_true, if_false] at heval_f
                         rw [hlowBranchExpr_def] at heval_f
                         obtain ⟨heqQ, heqR⟩ :=
-                          evalFormula_and_elim gconf assignment' (specs.map (·.f))
+                          evalFormula_and_elim gconf assignment' (macrosOf specs)
                             (FFFormula.eq (FFTerm.var sconf.nextVarId) (FFTerm.val (0 : FF c)))
                             (FFFormula.eq (FFTerm.var (sconf.nextVarId + 1))
                               (simpleSymValToTerm A)) heval_f
                         have hQval : Qfield = 0 :=
-                          (evalFormula_eq_iff gconf assignment' (specs.map (·.f))
+                          (evalFormula_eq_iff gconf assignment' (macrosOf specs)
                             (FFTerm.var sconf.nextVarId) (FFTerm.val (0 : FF c)) Qfield
                             (0 : FF c) (by simp only [evalTerm, hQfield_def])
                             (by simp only [evalTerm])).mp heqQ
                         have hRval : Rfield = Aval :=
-                          (evalFormula_eq_iff gconf assignment' (specs.map (·.f))
+                          (evalFormula_eq_iff gconf assignment' (macrosOf specs)
                             (FFTerm.var (sconf.nextVarId + 1)) (simpleSymValToTerm A) Rfield Aval
                             (by simp only [evalTerm, hRfield_def]) hAterm_eval).mp heqR
                         refine ⟨Rfield, ?_, hmatch', ?_⟩
@@ -3855,7 +3855,7 @@ theorem negateExprSpec_correct {c : ZKConfig} (gconf : GlobalConfig c) (sconf : 
     have hres'' : simpleValMatches a'' spec.result q :=
       simpleValMatches_agreesOnFF_preserves a' a'' spec.result q (simpleValVars spec.result)
         (fun v hv => hv) (hagree _ hresBelow) hres
-    have hterm := evalTerm_simpleSymValToTerm gconf a'' spec.result q (specs.map (·.f)) hres''
+    have hterm := evalTerm_simpleSymValToTerm gconf a'' spec.result q (macrosOf specs) hres''
     refine ⟨a'', ?_, hagreebool, ?_, ?_, ?_,
       EnvMatches_agreesOnFF_preserves a' a'' spec.outSymEnv env (hagree _ h5) hmatch', ?_⟩
     · intro n hn
@@ -3867,18 +3867,18 @@ theorem negateExprSpec_correct {c : ZKConfig} (gconf : GlobalConfig c) (sconf : 
       exact hframeff n (fun hc => hn (exprSpecVars_subset_negateExprSpec spec _ hc))
     · intro n hn
       exact hframebool n (fun hc => hn (exprSpecVars_subset_negateExprSpec spec _ hc))
-    · refine evalFormula_and_intro gconf a'' (specs.map (·.f)) _ _ ?_ ?_
-      · rw [← evalFormula_congr gconf (specs.map (·.f)) spec.f a' a''
+    · refine evalFormula_and_intro gconf a'' (macrosOf specs) _ _ ?_ ?_
+      · rw [← evalFormula_congr gconf (macrosOf specs) spec.f a' a''
           (hagree _ (fun v hv => h4 v (Std.TreeSet.mem_union_of_left hv))) (fun n _ => rfl)]
         exact hf
       · simp [evalFormula, evalTerm, hterm, hnew]
     · simp only [negateExprSpec, simpleValMatches, hnew, hvalq]
   · intro env assignment hmatch assignment' hagree heval
     simp only [negateExprSpec] at heval
-    obtain ⟨hf, heq⟩ := evalFormula_and_elim gconf assignment' (specs.map (·.f)) _ _ heval
+    obtain ⟨hf, heq⟩ := evalFormula_and_elim gconf assignment' (macrosOf specs) _ _ heval
     obtain ⟨q, hq, hmatch', hres⟩ := hcomplete env assignment hmatch assignment' hagree hf
     have hterm :=
-      evalTerm_simpleSymValToTerm gconf assignment' spec.result q (specs.map (·.f)) hres
+      evalTerm_simpleSymValToTerm gconf assignment' spec.result q (macrosOf specs) hres
     simp only [evalFormula, evalTerm, hterm, Except.ok.injEq] at heq
     have hnew : assignment'.ff spec.nextVarId = -q := (beq_iff_eq ..).mp heq
     exact ⟨-q, (hneg env (-q)).mpr ⟨q, hq, rfl⟩, hmatch', by
@@ -4184,9 +4184,9 @@ theorem seExprNeg_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
         have hsimpleMatch' : simpleValMatches assignment' v val' :=
           simpleValMatches_agreesOnFF_preserves assignment assignment' v val' (symEnvVars symEnv)
             hsub hagreeff hm
-        have hevalTerm' : evalTerm gconf assignment' (simpleSymValToTerm v) (specs.map (·.f))
+        have hevalTerm' : evalTerm gconf assignment' (simpleSymValToTerm v) (macrosOf specs)
             = Except.ok val' :=
-          evalTerm_simpleSymValToTerm gconf assignment' v val' (specs.map (·.f)) hsimpleMatch'
+          evalTerm_simpleSymValToTerm gconf assignment' v val' (macrosOf specs) hsimpleMatch'
         have hffeval : assignment'.ff sconf.nextVarId = -val' := by
           simp [hassignment'_def]
         refine ⟨assignment', hagreeff, hagreebool, hframeff, hframebool, ?_,
@@ -4198,9 +4198,9 @@ theorem seExprNeg_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List 
           EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env hagree hmatch
         obtain ⟨val', hval', hm'⟩ :=
           resolveSimpleExpr_correct symEnv e1 env assignment' v hmatch' hres
-        have hevalTerm' : evalTerm gconf assignment' (simpleSymValToTerm v) (specs.map (·.f))
+        have hevalTerm' : evalTerm gconf assignment' (simpleSymValToTerm v) (macrosOf specs)
             = Except.ok val' :=
-          evalTerm_simpleSymValToTerm gconf assignment' v val' (specs.map (·.f)) hm'
+          evalTerm_simpleSymValToTerm gconf assignment' v val' (macrosOf specs) hm'
         simp only [evalFormula, evalTerm, hevalTerm', Except.ok.injEq] at heval_f
         have hffeq : assignment'.ff sconf.nextVarId = -val' := (beq_iff_eq ..).mp heval_f
         refine ⟨-val', ?_, hmatch', ?_⟩
@@ -4318,9 +4318,9 @@ theorem seExprId_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (
             have hsimpleMatch' : simpleValMatches assignment' v val' :=
               simpleValMatches_agreesOnFF_preserves assignment assignment' v val'
                 (symEnvVars symEnv) hsub hagreeff hm
-            have hevalTerm' : evalTerm gconf assignment' (simpleSymValToTerm v) (specs.map (·.f))
+            have hevalTerm' : evalTerm gconf assignment' (simpleSymValToTerm v) (macrosOf specs)
                 = Except.ok val' :=
-              evalTerm_simpleSymValToTerm gconf assignment' v val' (specs.map (·.f))
+              evalTerm_simpleSymValToTerm gconf assignment' v val' (macrosOf specs)
                 hsimpleMatch'
             have hffeval : assignment'.ff sconf.nextVarId = val' := by
               simp [hassignment'_def]
@@ -4334,9 +4334,9 @@ theorem seExprId_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (
               EnvMatches_agreesOnFF_preserves assignment assignment' symEnv env hagree hmatch
             obtain ⟨val', hval', hm'⟩ :=
               resolveSimpleExpr_correct symEnv e1 env assignment' v hmatch' hres
-            have hevalTerm' : evalTerm gconf assignment' (simpleSymValToTerm v) (specs.map (·.f))
+            have hevalTerm' : evalTerm gconf assignment' (simpleSymValToTerm v) (macrosOf specs)
                 = Except.ok val' :=
-              evalTerm_simpleSymValToTerm gconf assignment' v val' (specs.map (·.f)) hm'
+              evalTerm_simpleSymValToTerm gconf assignment' v val' (macrosOf specs) hm'
             simp only [evalFormula, evalTerm, hevalTerm', Except.ok.injEq] at heval_f
             have hffeq : assignment'.ff sconf.nextVarId = val' := (beq_iff_eq ..).mp heval_f
             refine ⟨val', ?_, hmatch', ?_⟩
