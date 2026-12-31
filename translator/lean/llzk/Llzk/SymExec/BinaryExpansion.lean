@@ -88,6 +88,12 @@ def to_sum_with_bit_constraints {c : ZKConfig}
   let f := bits.foldl (fun acc bit => add_bool_ffterm cfg bit acc) sumF
   f
 
+/- The sum of the bits is computed modulo p, so the bits of x+p also give x when x+p fits in
+   c.k bits. To exclude them, we require that x is at least 2^(k-1) when the most significant
+   bit is 1: then x+p >= 2^k does not fit. When it is 0, the number is smaller than 2^(k-1),
+   which is smaller than p, so it can only be x. As signed values, 2^(k-1) and -1 (i.e., p-1)
+   are both negative, so the range is well defined for every prime.
+-/
 def add_deterministic_constraints {c : ZKConfig}
   (_cfg : SymExecConfig c) (var : FFVar) (bits : List (FFTerm c)) (f : FFFormula c)
   : FFFormula c :=
@@ -95,8 +101,8 @@ def add_deterministic_constraints {c : ZKConfig}
   | none => f
   | some msb =>
     let vTerm := FFTerm.var var
-    let detF := (.imply (FFFormula.range vTerm 0 (c.midpoint-1))
-                      (FFFormula.eq msb (FFTerm.val 0)))
+    let detF := (.imply (FFFormula.eq msb (FFTerm.val 1))
+                        (FFFormula.range vTerm (2^(c.k-1)) (-1)))
     FFFormula.and f detF
 
 def binexpn_var {c : ZKConfig}

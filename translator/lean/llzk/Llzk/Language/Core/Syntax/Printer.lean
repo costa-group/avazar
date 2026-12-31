@@ -54,8 +54,8 @@ instance : ToString (BinOp) where
 def formatUnOp (s : UnOp) : String :=
   match s with
   | .neg => "felt.neg"
-  | .not => "bool.not"
-  | .bneg => "bit.bneg"
+  | .not => "bit.not"
+  | .bneg => "bool.not"
 
 -- register ToString instance for UnOp
 instance : ToString (UnOp) where

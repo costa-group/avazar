@@ -189,7 +189,7 @@ def llzkCmd : Cmd := `[Cli|
     2-iterations loop boundary instead of the checked fixpoint (pretty-print only)."
     pp, prettyprint;         "Parse and pretty-print the input program."
     se, symbolicexec;        "Perform symbolic execution of the input program."
-    zk, zkconfig : String;   "The ZKConfig to use for symbolic execution (f7,f11,g64,goldilocks, secq256r1, pallas, vesta, bn128, grumpkin, bls12377, bls12381). Default is f11."
+    zk, zkconfig : String;   "The ZKConfig to use for symbolic execution (f7,f11,g64,goldilocks, secp256r1, pallas, vesta, bn128, grumpkin, bls12377, bls12381). Default is f11."
     m, main : String;        "The main function for symbolic execution (default: main)"
     o, output : String;      "The output file. If not provided, stdout is used."
     smt2, smt2_format : String;  "The format of the SMT output (smtlib,json). Default is smtlib."

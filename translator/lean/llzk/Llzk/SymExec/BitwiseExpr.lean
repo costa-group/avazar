@@ -171,10 +171,19 @@ def sEvalBinBitWiseOp_aux {c : ZKConfig}
              | _ => FFFormula.and maybeFormula outFormula'
     (outBit :: outBits', newFFVars ++ outVars', nextId', f)
 
+/- The bits of a result can be stored, to be reused later, only if they are those of its value,
+   i.e., if the number they represent is smaller than p. This is the case when bit k-1 is 0
+   (or missing), because then the number is smaller than 2^(k-1), which is at most p. -/
+def reusableBits {c : ZKConfig} (bits : List (FFTerm c)) : Option (List (FFTerm c)) :=
+  match bits[c.k-1]? with
+  | none => some bits
+  | some (FFTerm.val n) => if n.val = 0 then some bits else none
+  | some _ => none
+
 def sEvalBinBitWiseOp {c : ZKConfig}
   (cfg : SymExecConfig c) (md : CmdMD)
   (senv : SymEnv c) (s1 s2 : SimpleExpr c) (id : VarID)
-  (f_calc : f_bin_calc_t c)
+  (f_calc : f_bin_calc_t c) (ltP : Bool := false)
   : Except String (ExprSpec c) := do
   let outFFVar : FFVar := { id := cfg.nextId,
                             meta_data := { src_info := md.src_info, orig_name := id}
@@ -196,7 +205,7 @@ def sEvalBinBitWiseOp {c : ZKConfig}
     outSymEnv := senv',
     nextId := cfg''''.nextId,
     resTerm := outFFVarTerm,
-    res := SymFFVar.var ⟨outFFVar, outBits⟩,
+    res := SymFFVar.var ⟨outFFVar, if ltP then some outBits else reusableBits outBits⟩,
     f := f,
     newFFVars := binExpanSpec1.newFFVars ∪ binExpanSpec2.newFFVars ∪
                  (Std.TreeSet.ofList outVars) ∪ {outFFVar},
@@ -229,20 +238,24 @@ def sEvalMonoBitWiseOp {c : ZKConfig}
                             meta_data := { src_info := md.src_info, orig_name := id}
                           }
   let outFFVarTerm := FFTerm.var outFFVar
-  let binExpanSpec ← binexpn cfg md senv s
-  let cfg' := { cfg with nextId := binExpanSpec.nextId }
+  let cfg' := { cfg with nextId := cfg.nextId+1 }
+  let binExpanSpec ← binexpn cfg' md senv s
+  let cfg'' := { cfg' with nextId := binExpanSpec.nextId }
+  -- there can be fewer than c.k bits, but the missing ones (0) must be negated as well
+  let bits := binExpanSpec.bits ++
+    List.replicate (c.k - binExpanSpec.bits.length) (FFTerm.val 0)
   let (outBits, outVars, nextId, outFormula) :=
-    sEvalMonoBitWiseOp_aux cfg' md binExpanSpec.bits f_calc
-  let cfg'' := { cfg' with nextId := nextId }
-  let sum  := to_sum cfg'' outBits outFFVarTerm
+    sEvalMonoBitWiseOp_aux cfg'' md bits f_calc
+  let cfg''' := { cfg'' with nextId := nextId }
+  let sum  := to_sum cfg''' outBits outFFVarTerm
   let f := FFFormula.and binExpanSpec.f (.and outFormula sum)
   let senv' := binExpanSpec.outSymEnv
   return {
     inSymEnv := senv,
     outSymEnv := senv',
-    nextId := cfg''.nextId,
+    nextId := cfg'''.nextId,
     resTerm := outFFVarTerm,
-    res := SymFFVar.var ⟨outFFVar, outBits⟩,
+    res := SymFFVar.var ⟨outFFVar, reusableBits outBits⟩,
     f := f,
     newFFVars := binExpanSpec.newFFVars ∪ (Std.TreeSet.ofList outVars) ∪ {outFFVar},
     newBoolVars := emptyBoolVarSet
@@ -253,7 +266,7 @@ def sEvalBitwiseAND {c : ZKConfig}
   (cfg : SymExecConfig c) (md : CmdMD)
   (senv : SymEnv c) (s1 s2 : SimpleExpr c) (id : VarID)
   : Except String (ExprSpec c) := do
-  sEvalBinBitWiseOp cfg md senv s1 s2 id calc_and
+  sEvalBinBitWiseOp cfg md senv s1 s2 id calc_and (ltP := true)
 
 def sEvalBitwiseOR {c : ZKConfig}
   (cfg : SymExecConfig c) (md : CmdMD)
@@ -300,7 +313,9 @@ def sEvalBitWiseSHLAux {c : ZKConfig}
     let outFFVarTerm := FFTerm.var outFFVar
     let cfg' := { cfg with nextId := cfg.nextId+1 }
     let binExpanSpec ← binexpn cfg' md senv s1
-    let newBits := (binExpanSpec.bits.reverse.drop v2).reverse
+    -- the least significant bit is the first one: add v2 zeros at the beginning, and keep
+    -- only the bits that still fit in c.k bits (there can be fewer than c.k bits)
+    let newBits := List.replicate v2 (FFTerm.val 0) ++ binExpanSpec.bits.take (c.k - v2)
     let cfg'' := { cfg' with nextId := binExpanSpec.nextId }
     let sum := to_sum cfg'' newBits outFFVarTerm
     let f : FFFormula c := (.and binExpanSpec.f  sum)
@@ -310,7 +325,7 @@ def sEvalBitWiseSHLAux {c : ZKConfig}
       outSymEnv := binExpanSpec.outSymEnv,
       f := f,
       resTerm := (FFTerm.var outFFVar),
-      res := SymFFVar.var ⟨outFFVar, newBits⟩,
+      res := SymFFVar.var ⟨outFFVar, reusableBits newBits⟩,
       nextId := cfg''.nextId,
       newFFVars := newFFVars
       newBoolVars := emptyBoolVarSet
@@ -365,7 +380,7 @@ def sEvalBitWiseSHLNonConstShift_Loop {c : ZKConfig}
   -- result bits, formula, nextId, newFFVars, newBoolVars
   : Except String (List (FFTerm c) × (FFFormula c) × Nat × FFVarSet × BoolVarSet) := do
   match shiftAmountBits with
-  | [] => return (currValueBits, accmF, bitNum, ffVarsAccm, boolVarsAccm)
+  | [] => return (currValueBits, accmF, cfg.nextId, ffVarsAccm, boolVarsAccm)
   | b::bs =>
       let n := 2^bitNum -- the number of bits to shift
       let startId := cfg.nextId -- the starting ID for the new FFVars
@@ -399,16 +414,19 @@ def sEvalBitWiseSHLNonConstShift {c : ZKConfig}
   let v2 ← simpleExprToTerm senv s2
   let numOfBits := c.k.log2 + 1 -- number of bits needed to represent the shift amount
   let binExpanSpec_for_s2 ← binexpn cfg md senv s2 -- convert the shift amount to bits
-  -- it must fit in numOfBits, so we drop the bits beyond numOfBits
-  let shiftBits := (binExpanSpec_for_s2.bits.reverse.drop (c.k-numOfBits)).reverse
+  -- it must fit in numOfBits, so we keep the numOfBits least significant bits
+  let shiftBits := binExpanSpec_for_s2.bits.take numOfBits
   let cfg' := { cfg with nextId := binExpanSpec_for_s2.nextId }
   let binExpanSpec_for_s1 ← binexpn cfg' md binExpanSpec_for_s2.outSymEnv s1 -- convert the value to bits
   let cfg'' := { cfg with nextId := binExpanSpec_for_s1.nextId }
+  -- there can be fewer than c.k bits (e.g., for constants), but the loop needs all of them
+  let valueBits := binExpanSpec_for_s1.bits ++
+    List.replicate (c.k - binExpanSpec_for_s1.bits.length) (FFTerm.val 0)
   -- generate the actual shifted bits and the corresponding formula, as described above
   let (lastBits, f, nextId, newFFVars, newBoolVars) ←
       sEvalBitWiseSHLNonConstShift_Loop
          cfg'' md id
-         shiftBits 0 binExpanSpec_for_s1.bits (.and binExpanSpec_for_s2.f binExpanSpec_for_s1.f)
+         shiftBits 0 valueBits FFFormula.true
          emptyFFVarSet
          emptyBoolVarSet
   let outFFVar : FFVar := { id := nextId,
@@ -422,13 +440,16 @@ def sEvalBitWiseSHLNonConstShift {c : ZKConfig}
   -- to ensure that s2 is less than k, otherwise the result will be  0
   let s2_lt_k := FFFormula.range v2 0 c.k
   let f' := lastBits.foldl (fun acc bit => add_bool_ffterm cfg bit acc) (.and lastBits_are_0 (.eq outFFVarTerm (FFTerm.val 0)))
-  let f'' := (.and (.ite s2_lt_k f f') sum_f)
+  -- the bits of s1 and s2 are stored to be reused later, so their formulas must always hold,
+  -- also when the shift amount is out of range
+  let f'' := .and binExpanSpec_for_s2.f
+                  (.and binExpanSpec_for_s1.f (.and (.ite s2_lt_k f f') sum_f))
   return {
     inSymEnv := senv,
     outSymEnv := binExpanSpec_for_s1.outSymEnv,
     f := f'',
     resTerm := outFFVarTerm
-    res := SymFFVar.var ⟨outFFVar, lastBits⟩,
+    res := SymFFVar.var ⟨outFFVar, reusableBits lastBits⟩,
     nextId := cfg'''.nextId,
     newFFVars := binExpanSpec_for_s2.newFFVars ∪ binExpanSpec_for_s1.newFFVars ∪ newFFVars ∪ { outFFVar },
     newBoolVars := binExpanSpec_for_s2.newBoolVars ∪ binExpanSpec_for_s1.newBoolVars ∪ newBoolVars
@@ -536,7 +557,7 @@ def sEvalBitWiseSHRNonConstShift_Loop {c : ZKConfig}
   -- result bits, formula, nextId, newFFVars, newBoolVars
   : Except String (List (FFTerm c) × (FFFormula c) × Nat × FFVarSet × BoolVarSet) := do
   match shiftAmountBits with
-  | [] => return (currValueBits, accmF, bitNum, ffVarsAccm, boolVarsAccm)
+  | [] => return (currValueBits, accmF, cfg.nextId, ffVarsAccm, boolVarsAccm)
   | b::bs =>
       let n := 2^bitNum -- the number of bits to shift
       let startId := cfg.nextId -- the starting ID for the new FFVars
@@ -570,16 +591,19 @@ def sEvalBitWiseSHRNonConstShift {c : ZKConfig}
   let v2 ← simpleExprToTerm senv s2
   let numOfBits := c.k.log2 + 1 -- number of bits needed to represent the shift amount
   let binExpanSpec_for_s2 ← binexpn cfg md senv s2 -- convert the shift amount to bits
-  -- it must fit in numOfBits, so we drop the bits beyond numOfBits
-  let shiftBits := (binExpanSpec_for_s2.bits.reverse.drop (c.k-numOfBits)).reverse
+  -- it must fit in numOfBits, so we keep the numOfBits least significant bits
+  let shiftBits := binExpanSpec_for_s2.bits.take numOfBits
   let cfg' := { cfg with nextId := binExpanSpec_for_s2.nextId }
   let binExpanSpec_for_s1 ← binexpn cfg' md binExpanSpec_for_s2.outSymEnv s1 -- convert the value to bits
   let cfg'' := { cfg with nextId := binExpanSpec_for_s1.nextId }
+  -- there can be fewer than c.k bits (e.g., for constants), but the loop needs all of them
+  let valueBits := binExpanSpec_for_s1.bits ++
+    List.replicate (c.k - binExpanSpec_for_s1.bits.length) (FFTerm.val 0)
   -- generate the actual shifted bits and the corresponding formula, as described above
   let (lastBits, f, nextId, newFFVars, newBoolVars) ←
       sEvalBitWiseSHRNonConstShift_Loop
          cfg'' md id
-         shiftBits 0 binExpanSpec_for_s1.bits (.and binExpanSpec_for_s2.f binExpanSpec_for_s1.f)
+         shiftBits 0 valueBits FFFormula.true
          emptyFFVarSet
          emptyBoolVarSet
   let outFFVar : FFVar := { id := nextId,
@@ -593,7 +617,10 @@ def sEvalBitWiseSHRNonConstShift {c : ZKConfig}
   -- to ensure that s2 is less than k, otherwise the result will be  0
   let s2_lt_k := FFFormula.range v2 0 c.k
   let f' := lastBits.foldl (fun acc bit => add_bool_ffterm cfg bit acc) (.and lastBits_are_0 (.eq outFFVarTerm (FFTerm.val 0)))
-  let f'' := (.and (.ite s2_lt_k f f') sum_f)
+  -- the bits of s1 and s2 are stored to be reused later, so their formulas must always hold,
+  -- also when the shift amount is out of range
+  let f'' := .and binExpanSpec_for_s2.f
+                  (.and binExpanSpec_for_s1.f (.and (.ite s2_lt_k f f') sum_f))
   return {
     inSymEnv := senv,
     outSymEnv := binExpanSpec_for_s1.outSymEnv,
