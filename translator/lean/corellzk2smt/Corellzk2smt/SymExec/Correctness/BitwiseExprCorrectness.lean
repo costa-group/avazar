@@ -1675,12 +1675,22 @@ theorem shr_bits_ok {c : ZKConfig} (n : Nat) :
   vars bits m hm := List.mem_of_mem_drop hm
   matches_ a bits bs h := List.forall₂_drop _ h
 
+/-- The test in `evalShl` for large shift amounts does not change its value. -/
+theorem evalShl_eq {c : ZKConfig} (v v2 : FF c) :
+    evalShl v v2 = (((BitVec.ofNat c.k v.val) <<< v2.val).toNat : FF c) := by
+  unfold evalShl
+  split
+  · rename_i h
+    rw [BitVec.shiftLeft_eq_zero h]
+    simp
+  · rfl
+
 theorem evalShl_bits {c : ZKConfig} (v v2 : FF c) (bs : List Bool) (h : bitsToNat bs = v.val) :
     (bitsToNat (List.replicate (min v2.val c.k) false ++ bs.take (c.k - v2.val)) : FF c) =
       evalShl v v2 ∧ (false = true →
       bitsToNat (List.replicate (min v2.val c.k) false ++ bs.take (c.k - v2.val)) < c.p) := by
   refine ⟨?_, fun h => absurd h (by simp)⟩
-  simp only [evalShl, BitVec.toNat_shiftLeft, toNat_ofNat_val]
+  simp only [evalShl_eq, BitVec.toNat_shiftLeft, toNat_ofNat_val]
   congr 1
   apply Nat.eq_of_testBit_eq
   intro i

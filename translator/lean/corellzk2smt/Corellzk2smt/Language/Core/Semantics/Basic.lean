@@ -216,11 +216,15 @@ def evalUimod {c : ZKConfig} (v1 v2 : Int) : Except String (FF c) :=
   else Except.ok ((v1 % v2 : Int) : FF c)
 
 /- Bitwise -/
+/- When the shift amount is at least c.k the result is always 0. We check it first because <<<
+   computes v1*2^v2 before taking the c.k least significant bits, and v2 can be very large. -/
 def evalShl {c : ZKConfig} (v1 v2 : FF c) : FF c :=
-  let w : BitVec c.k := BitVec.ofNat c.k v1.val
-  let shiftedW := w <<< v2.val
-  let finalVal := (shiftedW.toNat : FF c)
-  finalVal
+  if v2.val >= c.k then 0
+  else
+    let w : BitVec c.k := BitVec.ofNat c.k v1.val
+    let shiftedW := w <<< v2.val
+    let finalVal := (shiftedW.toNat : FF c)
+    finalVal
 
 def evalShr {c : ZKConfig} (v1 v2 : FF c) : FF c :=
   let w : BitVec c.k := BitVec.ofNat c.k v1.val
