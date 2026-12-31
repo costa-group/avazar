@@ -7,12 +7,17 @@ import Llzk.Language.Core.Syntax.AST
    variable is defaulted to 0 before execution starts, so a variable assigned along one branch
    of a conditional but not the other is still always defined afterwards (rather than being
    "maybe defined", which would force environments to have different domains along different
-   branches of the same function). See `evalFunCall` in `Semantics/BigStep.lean`.
+   branches of the same function). See `evalFun` in `Semantics/BigStep.lean`.
 
    The language isn't strongly typed, so no attempt is made here to track whether a variable
    is eventually used as an array or a finite-field value -- everything defaults to a scalar
    0, and `new_array`/`copy_array` overwrite that default the first time the variable is
    actually used as an array.
+
+   `usedVariablesOfFunc` (below) is the set actually used to build that initial
+   environment, both in the concrete semantics (`evalFun` in `Semantics/BigStep.lean`) and
+   in symbolic execution (`genInitialSymEnv` in `SymExec/BigStep.lean`).
+   `definedVarsOfFunc` is currently unused.
 -/
 
 namespace Llzk.Language.Core.Analysis.DefinedVars
@@ -54,5 +59,87 @@ def definedVarsOfFunc {c : ZKConfig} (f : Func c) : VarIDSet :=
     let initVars := params.foldl (fun acc p => acc.insert p.name) retvars
     let vs := definedVarsCmds initVars body
     vs
+
+/- Variables *used* in a function: every variable that appears anywhere in the body
+   (written, read through a simple expression, or used as an array), except the
+   names of global arrays.
+
+   Unlike `definedVarsOfFunc`, a variable that is only read (never assigned) is included.
+   This makes the initial environment of a function independent of which assignments the
+   body contains: removing a dead assignment (see `Useless_commands.lean`) cannot make a
+   variable that is still read become undefined. For example, in
+   `%y = %x; %x = 1` the variable `%x` must be zero-initialised both before and after
+   removing the dead `%x = 1`.
+
+   Names of global arrays (`isGlobal`) are never included, even if the body assigns
+   to them: `read_array` and `copy_array` fall back to the global environment when the
+   array is not a local variable, so zero-initialising a global's name as a local scalar
+   would hide the global. Such a name becomes local only when an assignment to it is
+   actually executed. Excluding globals by name (instead of excluding every array
+   source) keeps the set stable under removal of dead commands: whether a name is local
+   at the start of a function does not depend on which assignments survive.
+
+   Parameters and return variables are always included (parameters are then
+   overwritten with the arguments).
+
+   The size of `new_array` is not included either: it is evaluated in an empty
+   environment (`evalConstSimpleExpr`), so it never reads a local variable. -/
+
+/-- Adds the variable of a simple expression, if any. -/
+def usedVarsSimpleExpr {c : ZKConfig} (vars : VarIDSet) (s : SimpleExpr c) : VarIDSet :=
+  match s with
+  | .var id => vars.insert id
+  | .val _ => vars
+
+/-- Adds the variables of a list of simple expressions. -/
+def usedVarsSimpleExprs {c : ZKConfig} (vars : VarIDSet) (ss : List (SimpleExpr c)) : VarIDSet :=
+  ss.foldl usedVarsSimpleExpr vars
+
+/-- Adds the variables of an expression. -/
+def usedVarsExpr {c : ZKConfig} (vars : VarIDSet) (e : Expr c) : VarIDSet :=
+  match e with
+  | .bop _ s1 s2 => usedVarsSimpleExpr (usedVarsSimpleExpr vars s1) s2
+  | .uop _ s => usedVarsSimpleExpr vars s
+  | .id s => usedVarsSimpleExpr vars s
+
+/-- Adds the variables of a condition. -/
+def usedVarsCond {c : ZKConfig} (vars : VarIDSet) (cond : Cond c) : VarIDSet :=
+  match cond with
+  | .eq s1 s2 => usedVarsSimpleExpr (usedVarsSimpleExpr vars s1) s2
+
+mutual
+
+def usedVarsCom {c : ZKConfig} (vars : VarIDSet) (cmd : Com c) : VarIDSet :=
+  match cmd with
+  | .skip                    => vars
+  | .assert e                => usedVarsSimpleExpr vars e
+  | .assign id e             => usedVarsExpr (vars.insert id) e
+  | .if_stmt cond tb eb      => usedVarsCmds (usedVarsCmds (usedVarsCond vars cond) tb) eb
+  | .loop_exp rep body       => usedVarsCmds (usedVarsSimpleExpr vars rep) body
+  | .loop _ body             => usedVarsCmds vars body
+  | .new_array id _          => vars.insert id -- size: evaluated in an empty environment
+  | .read_array id arr idx   => usedVarsSimpleExpr ((vars.insert id).insert arr) idx
+  | .write_array arr idx value =>
+      usedVarsSimpleExpr (usedVarsSimpleExpr (vars.insert arr) idx) value
+  | .copy_array dst src      => (vars.insert dst).insert src
+  | .func_call outs _ args   => usedVarsSimpleExprs (outs.foldl (fun acc id => acc.insert id) vars) args
+
+def usedVarsCmds {c : ZKConfig} (vars : VarIDSet) (cmds : List (ComWithMD c)) : VarIDSet :=
+  match cmds with
+  | [] => vars
+  | i :: rest =>
+    match i with
+    | .mk _ cmd => usedVarsCmds (usedVarsCom vars cmd) rest
+
+end
+
+/-- Every variable appearing in a function's body except global names, plus its
+    parameters and return variables. See above. -/
+def usedVariablesOfFunc {c : ZKConfig} (isGlobal : VarID → Bool) (f : Func c) : VarIDSet :=
+  match f with
+  | .mk _name params rets body =>
+    let bodyVars := (usedVarsCmds emptyVarIDSet body).filter (fun v => !isGlobal v)
+    let retvars := rets.foldl (fun acc p => acc.insert p.name) bodyVars
+    params.foldl (fun acc p => acc.insert p.name) retvars
 
 end Llzk.Language.Core.Analysis.DefinedVars

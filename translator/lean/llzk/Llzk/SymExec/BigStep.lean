@@ -710,15 +710,14 @@ end
 
 
 def genInitialSymEnv {c : ZKConfig}
-  (cfg : SymExecConfig c) (md : FuncMD) (f : Func c) (args : List Param)
+  (cfg : SymExecConfig c) (globals : GlobalEnv c) (md : FuncMD) (f : Func c) (args : List Param)
   : Except String (Nat × List FFVar × SymEnv c) := do
 --  let symEnv := emptySymEnv
   let symEnv : SymEnv c :=
-    match cfg.out_var_crit with
-    | some _ =>
-      (definedVarsOfFunc f).foldl
-        (fun env id => setVar env id (SymValue.ffVar (SymFFVar.const 0))) emptySymEnv
-    | none => emptySymEnv
+    -- Every variable used in the function starts as the constant 0, as in the
+    -- concrete semantics (`evalFun` in `Language/Core/Semantics/BigStep.lean`).
+    (usedVariablesOfFunc globals.contains f).foldl
+      (fun env id => setVar env id (SymValue.ffVar (SymFFVar.const 0))) emptySymEnv
   let rec loop (symEnv : SymEnv c) (args : List Param) (nextId : Nat) (acc : List FFVar)
     : Except String (Nat × List FFVar × SymEnv c) :=
     match args with
@@ -824,7 +823,7 @@ def seExecFunc {c : ZKConfig}
     : Except String (FuncSpec c) := do
   match f with
   | .mk name params rets body =>
-    let (nextId, inVars, symEnv) ← genInitialSymEnv cfg md f params
+    let (nextId, inVars, symEnv) ← genInitialSymEnv cfg globals md f params
     let cfg' := { cfg with nextId := nextId }
     let bodySpec ← seCmds cfg' globals symEnv specs p body
     let cfg'' := { cfg' with nextId := bodySpec.nextId }
