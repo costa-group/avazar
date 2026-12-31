@@ -13,7 +13,7 @@ dispatched to from `seEvalExpr` (`SymExec/Assignment.lean`). The case where all 
 constants is already handled by `seEvalAssignmentConst` (`Assignment.lean`). In the general case the
 operands are expanded to bits (`SymExec/BinaryExpansion.lean`), and whatever can be evaluated is
 evaluated: a bit of the result is a new variable only when it cannot be a constant or a bit of an
-operand. The shifts by an amount that is not a constant are not implemented yet.
+operand.
 -/
 
 namespace Corellzk2smt.SymExec.BigStep
@@ -263,13 +263,138 @@ def seExprBitwiseConstShift {c : ZKConfig}
   | Except.ok spec =>
     Except.ok (bitwiseResult sconf symEnv outFFVar { spec with bits := f_shift spec.bits } ltP)
 
-def seExprBitwiseSHLNonConstShift {c : ZKConfig}
-    (_gconf : GlobalConfig c)
-    (_sconf : SymExecConfig c)
-    (_symEnv : SymEnv c)
-    (_e1 _e2 : SimpleExpr c)
+/- SHIFTS BY AN AMOUNT THAT IS NOT A CONSTANT
+
+* bit.shl s1 s2 (and in the same way bit.shr)
+* k is the number of bits of the prime
+* Let m be the smallest number such that k <= 2^m (see numOfShiftBits)
+* Let [b_0,...,b_{m-1}] be the m lsb bits of s2, and Bs the k bits of s1
+
+f := the formulas produced when bitifying s1 and s2
+for i in [0,...,m-1] {
+  Bs'  := shift Bs by 2^i
+  Bs'' := a list of new bits
+  FB := a formula stating that all new bits are boolean
+  F1 := a formula stating that the bits of Bs'' and Bs' are equal
+  F2 := a formula stating that the bits of Bs'' and Bs are equal
+  f := f ∧ FB ∧ ite(b_i=1, F1, F2)
+  Bs := Bs''
+}
+
+When s2 is at least k the result must be 0, so we do the same once more, to choose between the bits
+of Bs and 0, using the condition (range s2 0 k-1).
+
+As an optimization, there is a new bit only where the two alternatives are different, a step for
+which b_i is a constant does not need new bits, and the last one is not needed when the other bits
+of s2 are known to be 0.
+-/
+
+/- An if-then-else, without those that are trivially true. -/
+def mkIte {c : ZKConfig} (cond f g : FFFormula c) : FFFormula c :=
+  match f, g with
+  | .true, .true => .true
+  | _, _ => .ite cond f g
+
+/- New bits for choosing between bits1 and bits2, which have the same length. It returns the bits,
+   the next available variable id, a formula stating that the new bits are boolean, one stating that
+   they are equal to those of bits1, and one stating that they are equal to those of bits2. -/
+def ite_bits_aux {c : ZKConfig} (gconf : GlobalConfig c) (nextVarId : Nat) (bits1 bits2 : Bits)
+  : Bits × Nat × FFFormula c × FFFormula c × FFFormula c :=
+  match bits1, bits2 with
+  | b1 :: bs1, b2 :: bs2 =>
+    if b1 = b2 then
+      let (bits, nextVarId', fb, f1, f2) := ite_bits_aux gconf nextVarId bs1 bs2
+      (b1 :: bits, nextVarId', fb, f1, f2)
+    else
+      let v := nextVarId
+      let (bits, nextVarId', fb, f1, f2) := ite_bits_aux gconf (nextVarId + 1) bs1 bs2
+      (Bit.var v :: bits, nextVarId',
+        mkAnd (bool_ffvar gconf v) fb,
+        mkAnd (FFFormula.eq (FFTerm.var v) b1.toTerm) f1,
+        mkAnd (FFFormula.eq (FFTerm.var v) b2.toTerm) f2)
+  | _, _ => ([], nextVarId, FFFormula.true, FFFormula.true, FFFormula.true)
+
+/- The bits of: if cond then bits1 else bits2 -/
+def ite_bits {c : ZKConfig} (gconf : GlobalConfig c) (sconf : SymExecConfig c)
+    (cond : FFFormula c) (bits1 bits2 : Bits) : Bits × Nat × FFFormula c :=
+  let (bits, nextVarId, fb, f1, f2) := ite_bits_aux gconf sconf.nextVarId bits1 bits2
+  (bits, nextVarId, mkAnd fb (mkIte cond f1 f2))
+
+/- The number of bits that are needed for the numbers 0..k-1 -/
+def numOfShiftBits (c : ZKConfig) : Nat := (c.k - 1).log2 + 1
+
+/- The loop described above, f_shift computes the bits of a shift by a given amount. -/
+def seExprBitwiseNonConstShift_loop {c : ZKConfig}
+    (gconf : GlobalConfig c)
+    (sconf : SymExecConfig c)
+    (f_shift : Nat → Bits → Bits)
+    (shiftAmountBits : Bits)
+    (bitNum : Nat)
+    (currValueBits : Bits)
+  : Bits × Nat × FFFormula c :=
+  match shiftAmountBits with
+  | [] => (currValueBits, sconf.nextVarId, FFFormula.true)
+  | .const false :: bs =>
+    seExprBitwiseNonConstShift_loop gconf sconf f_shift bs (bitNum + 1) currValueBits
+  | .const true :: bs =>
+    seExprBitwiseNonConstShift_loop gconf sconf f_shift bs (bitNum + 1)
+      (pad_bits c.k (f_shift (2 ^ bitNum) currValueBits))
+  | .var b :: bs =>
+    let (bits, nextVarId, f) := ite_bits gconf sconf
+      (FFFormula.eq (FFTerm.var b) (FFTerm.val 1))
+      (pad_bits c.k (f_shift (2 ^ bitNum) currValueBits)) currValueBits
+    let (bits', nextVarId', f') := seExprBitwiseNonConstShift_loop gconf
+      { sconf with nextVarId := nextVarId } f_shift bs (bitNum + 1) bits
+    (bits', nextVarId', mkAnd f f')
+
+/- All the bits of the result. v2 is the term of the shift amount, and amountBits are its bits. -/
+def seExprBitwiseNonConstShift_aux {c : ZKConfig}
+    (gconf : GlobalConfig c)
+    (sconf : SymExecConfig c)
+    (f_shift : Nat → Bits → Bits)
+    (v2 : FFTerm c)
+    (amountBits valueBits : Bits)
+  : Bits × Nat × FFFormula c :=
+  let zeros := List.replicate c.k (Bit.const false)
+  let highBits := amountBits.drop (numOfShiftBits c)
+  if Bit.const true ∈ highBits then
+    (zeros, sconf.nextVarId, FFFormula.true)
+  else
+    let (bits, nextVarId, f) := seExprBitwiseNonConstShift_loop gconf sconf f_shift
+      (amountBits.take (numOfShiftBits c)) 0 valueBits
+    if ∀ b ∈ highBits, b = Bit.const false then
+      (bits, nextVarId, f)
+    else
+      let (bits', nextVarId', f') := ite_bits gconf { sconf with nextVarId := nextVarId }
+        (FFFormula.range v2 0 ((c.k - 1 : Nat) : FF c)) bits zeros
+      (bits', nextVarId', mkAnd f f')
+
+def seExprBitwiseNonConstShift {c : ZKConfig}
+    (gconf : GlobalConfig c)
+    (sconf : SymExecConfig c)
+    (symEnv : SymEnv c)
+    (e1 e2 : SimpleExpr c)
+    (f_shift : Nat → Bits → Bits)
+    (ltP : Bool := false)
   : Except String (ExprSpec c) :=
-  Except.error "Shift left by an amount that is not a constant is not implemented yet"
+  let outFFVar := sconf.nextVarId
+  match resolveSimpleExpr symEnv e2 with
+  | Except.error msg => Except.error msg
+  | Except.ok v2 =>
+    match binexpn gconf { sconf with nextVarId := sconf.nextVarId + 1 } symEnv e1 with
+    | Except.error msg => Except.error msg
+    | Except.ok spec1 =>
+      match binexpn gconf { sconf with nextVarId := spec1.nextVarId } spec1.outSymEnv e2 with
+      | Except.error msg => Except.error msg
+      | Except.ok spec2 =>
+        let (outBits, nextVarId, f) :=
+          seExprBitwiseNonConstShift_aux gconf { sconf with nextVarId := spec2.nextVarId } f_shift
+            (simpleSymValToTerm v2) spec2.bits (pad_bits c.k spec1.bits)
+        Except.ok (bitwiseResult sconf symEnv outFFVar
+          { outSymEnv := spec2.outSymEnv,
+            nextVarId := nextVarId,
+            f := mkAnd spec1.f (mkAnd spec2.f f),
+            bits := outBits } ltP)
 
 def seExprBitwiseSHL {c : ZKConfig}
     (_md : CmdMD)
@@ -280,16 +405,8 @@ def seExprBitwiseSHL {c : ZKConfig}
     (e1 e2 : SimpleExpr c)
   : Except String (ExprSpec c) :=
   match tryEvalSimpleExprToFFValue symEnv e2 with
-  | Except.error _ => seExprBitwiseSHLNonConstShift gconf sconf symEnv e1 e2
+  | Except.error _ => seExprBitwiseNonConstShift gconf sconf symEnv e1 e2 (shl_bits c)
   | Except.ok v2 => seExprBitwiseConstShift gconf sconf symEnv e1 (shl_bits c v2.val)
-
-def seExprBitwiseSHRNonConstShift {c : ZKConfig}
-    (_gconf : GlobalConfig c)
-    (_sconf : SymExecConfig c)
-    (_symEnv : SymEnv c)
-    (_e1 _e2 : SimpleExpr c)
-  : Except String (ExprSpec c) :=
-  Except.error "Shift right by an amount that is not a constant is not implemented yet"
 
 -- the result is not bigger than the first operand, so it is smaller than p
 def seExprBitwiseSHR {c : ZKConfig}
@@ -301,7 +418,8 @@ def seExprBitwiseSHR {c : ZKConfig}
     (e1 e2 : SimpleExpr c)
   : Except String (ExprSpec c) :=
   match tryEvalSimpleExprToFFValue symEnv e2 with
-  | Except.error _ => seExprBitwiseSHRNonConstShift gconf sconf symEnv e1 e2
+  | Except.error _ =>
+    seExprBitwiseNonConstShift gconf sconf symEnv e1 e2 shr_bits (ltP := true)
   | Except.ok v2 => seExprBitwiseConstShift gconf sconf symEnv e1 (shr_bits v2.val) (ltP := true)
 
 end Corellzk2smt.SymExec.BigStep

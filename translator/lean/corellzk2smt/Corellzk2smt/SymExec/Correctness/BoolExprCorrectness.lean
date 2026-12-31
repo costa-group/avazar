@@ -6,13 +6,8 @@ import Corellzk2smt.SymExec.BoolExpr
 
 /-!
 Correctness statements for the boolean-valued `seExprXXX` operations (`SymExec/BoolExpr.lean`)
-against their concrete `Expr`-level counterparts. Every one of these is currently an honest
-`sorry` -- each `seExprXXX` is a permanent `"Not implemented yet"` stub (`Except.error`), so its
-`TranslatesExprCorrectly` obligation would be vacuously provable that way, but that proves the
-wrong thing (see `AssignmentCorrectness.lean`'s `seEvalExpr_correct` docstring for the same
-reasoning). Left open until each operator is actually implemented -- `seEvalExpr_correct`
-dispatches to these by name, so discharging one of these `sorry`s is exactly what's needed to make
-that operator's case of `seEvalExpr_correct` (and hence `seEvalAssignmentNonConst_correct`) real.
+against their concrete `Expr`-level counterparts. `seEvalExpr_correct` (`AssignmentCorrectness.lean`)
+dispatches to these by name.
 -/
 
 namespace Corellzk2smt.SymExec.Correctness.BoolExprCorrectness

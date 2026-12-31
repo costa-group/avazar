@@ -7,9 +7,7 @@ import Corellzk2smt.SymExec.Correctness.ArrayCmdsCorrectness
 through `ProgCorrectness.lean`'s whole-program induction. `seSimpleCmd` dispatches to one of five
 per-operation functions (`SymExec/Assignment.lean`/`ArrayCmds.lean`); this file's proof is pure
 dispatch, routing each case to `AssignmentCorrectness.lean`/`ArrayCmdsCorrectness.lean`'s own
-theorem for that operation -- `.assign` is fully proved (`seEvalAssignment_correct`), the four
-array ops are still honest `sorry`s (permanent `"TBD"` stubs) -- no `sorry` lives directly in this
-file anymore.
+theorem for that operation.
 -/
 
 namespace Corellzk2smt.SymExec.Correctness.SimpleCmdCorrectness
@@ -112,9 +110,7 @@ theorem H_simple_holds {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (Fu
 /-- `H_simple_domain`'s conditional-form statement -- lets `Lemmas.lean`'s domain-of-defined family
     (and everything downstream) treat "whatever `seSimpleCmd` does to the symbolic env's domain" as
     an opaque hypothesis, so it never needs to unfold `seSimpleCmd`/`seEvalAssignment`/etc. itself.
-    Dispatches the same way `H_simple_holds` does: the four array ops are still permanent `"TBD"`
-    stubs, discharged vacuously; `.assign` only ever succeeds via `seEvalAssignmentConst`, which
-    binds `id` to a constant in `outSymEnv` without touching any other key. -/
+    Dispatches the same way `H_simple_holds` does. -/
 theorem H_simple_domain_holds {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
     (sconf : SymExecConfig c) (symEnv : SymEnv c) (vars : VarIDSet) (md : CmdMD) (cmd : Com c)
     (hpre : ∀ id, id ∈ definedVarsCom vars cmd → symEnv.contains id) (spec : CmdsSpec c)

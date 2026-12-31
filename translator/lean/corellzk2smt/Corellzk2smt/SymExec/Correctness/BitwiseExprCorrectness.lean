@@ -14,10 +14,9 @@ concrete `Expr`-level counterparts. The parts of the proof are:
 - `seExprBinBitwise_correct`/`seExprMonoBitwise_correct` -- any operation that works bit by bit,
   they are used for `and`, `or`, `xor` and `not`.
 - `seExprBitwiseConstShift_correct` -- shifts by a constant, where the bits only change position.
-
-The shifts by an amount that is not a constant are not implemented yet, and the corresponding
-theorems are left as `sorry`: they always fail, so the statements hold trivially, but proving them
-in this way would hide what is missing.
+- `ite_bits_step`/`nonConstShift_loop_step`/`nonConstShift_aux_step` -- choosing between two
+  lists of bits, the shift by the low bits of the amount, and the case in which the amount is at least `c.k`.
+- `seExprBitwiseNonConstShift_correct` -- shifts by an amount that is not a constant.
 -/
 
 namespace Corellzk2smt.SymExec.Correctness.BitwiseExprCorrectness
@@ -1685,24 +1684,20 @@ theorem evalShl_eq {c : ZKConfig} (v v2 : FF c) :
     simp
   · rfl
 
-theorem evalShl_bits {c : ZKConfig} (v v2 : FF c) (bs : List Bool) (h : bitsToNat bs = v.val) :
-    (bitsToNat (List.replicate (min v2.val c.k) false ++ bs.take (c.k - v2.val)) : FF c) =
-      evalShl v v2 ∧ (false = true →
-      bitsToNat (List.replicate (min v2.val c.k) false ++ bs.take (c.k - v2.val)) < c.p) := by
-  refine ⟨?_, fun h => absurd h (by simp)⟩
-  simp only [evalShl_eq, BitVec.toNat_shiftLeft, toNat_ofNat_val]
-  congr 1
+/-- The number that the bits of a left shift represent. -/
+theorem bitsToNat_shl {k : Nat} (n : Nat) (bs : List Bool) :
+    bitsToNat (List.replicate (min n k) false ++ bs.take (k - n)) =
+      (bitsToNat bs <<< n) % 2 ^ k := by
   apply Nat.eq_of_testBit_eq
   intro i
-  rw [Nat.testBit_mod_two_pow, Nat.testBit_shiftLeft, ← h, bitsToNat_testBit, bitsToNat_testBit]
+  rw [Nat.testBit_mod_two_pow, Nat.testBit_shiftLeft, bitsToNat_testBit, bitsToNat_testBit]
   simp only [List.getD_eq_getElem?_getD]
-  generalize v2.val = n
-  by_cases h1 : i < c.k
+  by_cases h1 : i < k
   · by_cases h2 : i < n
     · have h3 : ¬ n ≤ i := by omega
       rw [List.getElem?_append_left (by simp only [List.length_replicate]; omega)]
       simp [List.getElem?_replicate, h1, h2, h3]
-    · have h3 : min n c.k = n := by omega
+    · have h3 : min n k = n := by omega
       rw [List.getElem?_append_right (by simp only [List.length_replicate]; omega),
         List.getElem?_take_of_lt (by simp only [List.length_replicate]; omega)]
       have h4 : n ≤ i := by omega
@@ -1711,19 +1706,31 @@ theorem evalShl_bits {c : ZKConfig} (v v2 : FF c) (bs : List Bool) (h : bitsToNa
     · simp [h1]
     · simp only [List.length_append, List.length_replicate, List.length_take]; omega
 
+theorem evalShl_bits {c : ZKConfig} (v v2 : FF c) (bs : List Bool) (h : bitsToNat bs = v.val) :
+    (bitsToNat (List.replicate (min v2.val c.k) false ++ bs.take (c.k - v2.val)) : FF c) =
+      evalShl v v2 ∧ (false = true →
+      bitsToNat (List.replicate (min v2.val c.k) false ++ bs.take (c.k - v2.val)) < c.p) := by
+  refine ⟨?_, fun h => absurd h (by simp)⟩
+  rw [evalShl_eq, BitVec.toNat_shiftLeft, toNat_ofNat_val, bitsToNat_shl, h]
+
+/-- The number that the bits of a right shift represent. -/
+theorem bitsToNat_shr (n : Nat) (bs : List Bool) :
+    bitsToNat (bs.drop n) = bitsToNat bs >>> n := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [Nat.testBit_shiftRight, bitsToNat_testBit, bitsToNat_testBit]
+  simp only [List.getD_eq_getElem?_getD, List.getElem?_drop]
+
+theorem evalShr_val {c : ZKConfig} (v v2 : FF c) :
+    ((v.val >>> v2.val : Nat) : FF c) = evalShr v v2 ∧ (true = true → v.val >>> v2.val < c.p) :=
+  ⟨by simp only [evalShr, BitVec.toNat_ushiftRight, toNat_ofNat_val],
+    fun _ => lt_of_le_of_lt (Nat.shiftRight_le _ _) (ZMod.val_lt v)⟩
+
 theorem evalShr_bits {c : ZKConfig} (v v2 : FF c) (bs : List Bool) (h : bitsToNat bs = v.val) :
     (bitsToNat (bs.drop v2.val) : FF c) = evalShr v v2 ∧
       (true = true → bitsToNat (bs.drop v2.val) < c.p) := by
-  have hn : bitsToNat (bs.drop v2.val) = v.val >>> v2.val := by
-    apply Nat.eq_of_testBit_eq
-    intro i
-    rw [Nat.testBit_shiftRight, ← h, bitsToNat_testBit, bitsToNat_testBit]
-    simp only [List.getD_eq_getElem?_getD, List.getElem?_drop]
-  constructor
-  · simp only [evalShr, BitVec.toNat_ushiftRight, toNat_ofNat_val, hn]
-  · intro _
-    rw [hn]
-    exact lt_of_le_of_lt (Nat.shiftRight_le _ _) (ZMod.val_lt v)
+  rw [bitsToNat_shr, h]
+  exact evalShr_val v v2
 
 theorem seExprBitwiseConstShift_facts {c : ZKConfig} (gconf : GlobalConfig c)
     (sconf : SymExecConfig c) (symEnv : SymEnv c) (e1 : SimpleExpr c) (f_shift : Bits → Bits)
@@ -1800,13 +1807,1015 @@ theorem seExprBitwiseConstShift_correct {c : ZKConfig} (gconf : GlobalConfig c)
     exact ⟨_, (hconcrete env _).mpr
       ⟨v1, v2, hv1, tryEvalSimpleExprToFFValue_correct symEnv e2 env a v2 ha h2, rfl⟩⟩
 
-theorem seExprBitwiseSHLNonConstShift_correct {c : ZKConfig} (gconf : GlobalConfig c)
-    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (e1 e2 : SimpleExpr c) :
-    TranslatesExprCorrectly gconf sconf specs
-      (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
-        (Expr.bop BinOp.shl e1 e2))
-      (fun symEnv => seExprBitwiseSHLNonConstShift gconf sconf symEnv e1 e2) := by
-  sorry
+-- ---------------------------------------------------------------------------
+-- Shifts by an amount that is not a constant: choosing between two lists of bits
+-- ---------------------------------------------------------------------------
+
+theorem mem_formulaVars_mkIte {c : ZKConfig} (cond f g : FFFormula c) (v : Var)
+    (h : v ∈ formulaVars (mkIte cond f g)) :
+    v ∈ formulaVars cond ∨ v ∈ formulaVars f ∨ v ∈ formulaVars g := by
+  unfold mkIte at h
+  split at h
+  · exact absurd h (not_mem_formulaVars_true v)
+  · simp only [formulaVars, ffVarsOfFormula, bVarsOfFormula, Std.TreeSet.mem_union_iff] at h ⊢
+    tauto
+
+theorem evalFormula_mkIte {c : ZKConfig} (gconf : GlobalConfig c) (a : Assignment c)
+    (ms : List (FFMacro c)) (cond f g : FFFormula c) (t : Bool)
+    (hc : evalFormula gconf a cond ms = Except.ok t) :
+    evalFormula gconf a (mkIte cond f g) ms = Except.ok true ↔
+      evalFormula gconf a (if t then f else g) ms = Except.ok true := by
+  unfold mkIte
+  split
+  · cases t <;> simp [evalFormula]
+  · cases t <;> simp [evalFormula, hc]
+
+theorem FormulaNamesBelow_mkIte {c : ZKConfig} (cond f g : FFFormula c) (badName : String)
+    (h1 : FormulaNamesBelow cond badName) (h2 : FormulaNamesBelow f badName)
+    (h3 : FormulaNamesBelow g badName) : FormulaNamesBelow (mkIte cond f g) badName := by
+  unfold mkIte
+  split
+  · trivial
+  · exact ⟨h1, h2, h3⟩
+
+/-- A step for an equivalent formula, where the equivalence can use a property `R` that does not
+    depend on the new variables. -/
+theorem StepOk.congr {c : ZKConfig} {gconf : GlobalConfig c} {ms : List (FFMacro c)} {n0 : Nat}
+    {f g : FFFormula c} {Pre Post : Assignment c → Prop} (R : Assignment c → Prop)
+    (h : StepOk gconf ms n0 f Pre Post) (hR : StableBelow n0 R) (hPre : ∀ a, Pre a → R a)
+    (hiff : ∀ a, R a → (evalFormula gconf a f ms = Except.ok true ↔
+      evalFormula gconf a g ms = Except.ok true)) :
+    StepOk gconf ms n0 g Pre Post where
+  sound a hp := by
+    obtain ⟨a', h1, h2, h3, h4⟩ := h.sound a hp
+    exact ⟨a', h1, h2, (hiff a' (hR a a' h1 h2 (hPre a hp))).mp h3, h4⟩
+  complete a hp he := h.complete a hp ((hiff a (hPre a hp)).mpr he)
+
+theorem mem_formulaVars_eq_bit {c : ZKConfig} (n : FFVar) (b : Bit) (v : Var)
+    (h : v ∈ formulaVars (FFFormula.eq (FFTerm.var n) (b.toTerm (c := c)))) :
+    v = Var.ffv n ∨ isVarOf [b] v := by
+  rcases b with (_ | _) | m <;>
+    simp only [Bit.toTerm, formulaVars, ffVarsOfFormula, bVarsOfFormula, ffVarsOfTerm, bVarsOfTerm,
+      Std.TreeSet.mem_union_iff, mem_singletonVarSet, not_mem_emptyVarSet, or_false] at h
+  · exact Or.inl h
+  · exact Or.inl h
+  · exact h.imp_right (fun h => ⟨m, h, by simp⟩)
+
+/-- The variables in the formulas of `ite_bits_aux`. -/
+theorem ite_bits_aux_vars {c : ZKConfig} (gconf : GlobalConfig c) :
+    ∀ (bits1 bits2 : Bits) (n : Nat), ∀ r, ite_bits_aux gconf n bits1 bits2 = r →
+      n ≤ r.2.1 ∧
+      (∀ v, v ∈ formulaVars r.2.2.1 ∨ v ∈ formulaVars r.2.2.2.1 ∨ v ∈ formulaVars r.2.2.2.2 →
+        (isVarOf bits1 v ∨ isVarOf bits2 v) ∨ (n ≤ varIndex v ∧ varIndex v < r.2.1)) ∧
+      (∀ m, Bit.var m ∈ r.1 → isVarOf bits1 (Var.ffv m) ∨ Var.ffv m ∈ formulaVars r.2.2.1) ∧
+      (∀ badName, FormulaNamesBelow r.2.2.1 badName ∧ FormulaNamesBelow r.2.2.2.1 badName ∧
+        FormulaNamesBelow r.2.2.2.2 badName) := by
+  have hbase : ∀ (bits1 bits2 : Bits) (n : Nat),
+      n ≤ n ∧ (∀ v, v ∈ formulaVars (FFFormula.true : FFFormula c) ∨
+          v ∈ formulaVars (FFFormula.true : FFFormula c) ∨
+          v ∈ formulaVars (FFFormula.true : FFFormula c) →
+        (isVarOf bits1 v ∨ isVarOf bits2 v) ∨ (n ≤ varIndex v ∧ varIndex v < n)) ∧
+      (∀ m, Bit.var m ∈ ([] : Bits) →
+        isVarOf bits1 (Var.ffv m) ∨ Var.ffv m ∈ formulaVars (FFFormula.true : FFFormula c)) ∧
+      (∀ badName, FormulaNamesBelow (FFFormula.true : FFFormula c) badName ∧
+        FormulaNamesBelow (FFFormula.true : FFFormula c) badName ∧
+        FormulaNamesBelow (FFFormula.true : FFFormula c) badName) := by
+    intro bits1 bits2 n
+    refine ⟨le_refl _, ?_, ?_, fun _ => ⟨trivial, trivial, trivial⟩⟩
+    · rintro v (h | h | h) <;> exact absurd h (not_mem_formulaVars_true v)
+    · intro m hm; simp at hm
+  intro bits1
+  induction bits1 with
+  | nil => intro bits2 n r hr; subst hr; exact hbase _ _ _
+  | cons b1 bs1 ih =>
+      intro bits2 n r hr
+      cases bits2 with
+      | nil => subst hr; exact hbase _ _ _
+      | cons b2 bs2 =>
+          have hmono : ∀ v, isVarOf bs1 v ∨ isVarOf bs2 v →
+              isVarOf (b1 :: bs1) v ∨ isVarOf (b2 :: bs2) v := by
+            rintro v (⟨m, h1, h2⟩ | ⟨m, h1, h2⟩)
+            · exact Or.inl ⟨m, h1, List.mem_cons_of_mem _ h2⟩
+            · exact Or.inr ⟨m, h1, List.mem_cons_of_mem _ h2⟩
+          simp only [ite_bits_aux] at hr
+          by_cases heq : b1 = b2
+          · rw [if_pos heq] at hr
+            obtain ⟨h1, h2, h3, h4⟩ := ih bs2 n _ rfl
+            subst hr
+            refine ⟨h1, fun v hv => (h2 v hv).imp_left (hmono v), ?_, h4⟩
+            intro m hm
+            rcases List.mem_cons.mp hm with h | h
+            · exact Or.inl ⟨m, rfl, by simp [h]⟩
+            · rcases h3 m h with ⟨m', h5, h6⟩ | h5
+              · exact Or.inl ⟨m', h5, List.mem_cons_of_mem _ h6⟩
+              · exact Or.inr h5
+          · rw [if_neg heq] at hr
+            obtain ⟨h1, h2, h3, h4⟩ := ih bs2 (n + 1) _ rfl
+            subst hr
+            simp only
+            have hrest : ∀ v, v ∈ formulaVars (ite_bits_aux gconf (n + 1) bs1 bs2).2.2.1 ∨
+                v ∈ formulaVars (ite_bits_aux gconf (n + 1) bs1 bs2).2.2.2.1 ∨
+                v ∈ formulaVars (ite_bits_aux gconf (n + 1) bs1 bs2).2.2.2.2 →
+                (isVarOf (b1 :: bs1) v ∨ isVarOf (b2 :: bs2) v) ∨ (n ≤ varIndex v ∧
+                  varIndex v < (ite_bits_aux gconf (n + 1) bs1 bs2).2.1) := by
+              intro v hv
+              rcases h2 v hv with h | ⟨h, h'⟩
+              · exact Or.inl (hmono v h)
+              · exact Or.inr ⟨le_trans (Nat.le_succ n) h, h'⟩
+            have hnew : ∀ v, v = Var.ffv n → (isVarOf (b1 :: bs1) v ∨ isVarOf (b2 :: bs2) v) ∨
+                (n ≤ varIndex v ∧ varIndex v < (ite_bits_aux gconf (n + 1) bs1 bs2).2.1) := by
+              intro v hv
+              rw [hv]
+              exact Or.inr ⟨le_refl _, h1⟩
+            refine ⟨le_trans (Nat.le_succ n) h1, ?_, ?_, ?_⟩
+            · intro v hv
+              simp only [mem_formulaVars_mkAnd, mem_formulaVars_bool_ffvar] at hv
+              rcases hv with (h | h) | (h | h) | h | h
+              · exact hnew v h
+              · exact hrest v (Or.inl h)
+              · rcases mem_formulaVars_eq_bit n b1 v h with h | ⟨m, h5, h6⟩
+                · exact hnew v h
+                · exact Or.inl (Or.inl ⟨m, h5, by simp at h6; simp [h6]⟩)
+              · exact hrest v (Or.inr (Or.inl h))
+              · rcases mem_formulaVars_eq_bit n b2 v h with h | ⟨m, h5, h6⟩
+                · exact hnew v h
+                · exact Or.inl (Or.inr ⟨m, h5, by simp at h6; simp [h6]⟩)
+              · exact hrest v (Or.inr (Or.inr h))
+            · intro m hm
+              simp only [mem_formulaVars_mkAnd, mem_formulaVars_bool_ffvar]
+              rcases List.mem_cons.mp hm with h | h
+              · simp only [Bit.var.injEq] at h
+                exact Or.inr (Or.inl (by rw [h]))
+              · rcases h3 m h with ⟨m', h5, h6⟩ | h5
+                · exact Or.inl ⟨m', h5, List.mem_cons_of_mem _ h6⟩
+                · exact Or.inr (Or.inr h5)
+            · intro badName
+              obtain ⟨h5, h6, h7⟩ := h4 badName
+              have hb : ∀ b : Bit, FormulaNamesBelow
+                  (FFFormula.eq (FFTerm.var n) (b.toTerm (c := c))) badName := by
+                intro b
+                rcases b with (_ | _) | m <;> exact ⟨trivial, trivial⟩
+              exact ⟨FormulaNamesBelow_mkAnd _ _ _ (FormulaNamesBelow_bool_ffvar _ _ _) h5,
+                FormulaNamesBelow_mkAnd _ _ _ (hb b1) h6, FormulaNamesBelow_mkAnd _ _ _ (hb b2) h7⟩
+
+theorem ite_bits_aux_step {c : ZKConfig} (gconf : GlobalConfig c) (ms : List (FFMacro c))
+    (t : Bool) :
+    ∀ (bits1 bits2 : Bits) (bs1 bs2 : List Bool) (n : Nat),
+      bits1.length = bits2.length →
+      (∀ m, Bit.var m ∈ bits1 → m < n) → (∀ m, Bit.var m ∈ bits2 → m < n) →
+      ∀ r, ite_bits_aux gconf n bits1 bits2 = r →
+      StepOk gconf ms n (mkAnd r.2.2.1 (if t then r.2.2.2.1 else r.2.2.2.2))
+        (fun a => List.Forall₂ (bitMatches a) bits1 bs1 ∧ List.Forall₂ (bitMatches a) bits2 bs2)
+        (fun a => List.Forall₂ (bitMatches a) r.1 (if t then bs1 else bs2)) := by
+  intro bits1
+  induction bits1 with
+  | nil =>
+      intro bits2 bs1 bs2 n hlen _ _ r hr
+      cases bits2 with
+      | cons _ _ => simp at hlen
+      | nil =>
+      subst hr
+      have hf : mkAnd (FFFormula.true : FFFormula c)
+          (if t then FFFormula.true else FFFormula.true) = FFFormula.true := by
+        cases t <;> rfl
+      simp only [ite_bits_aux, hf]
+      apply StepOk.refl
+      rintro a ⟨h1, h2⟩
+      cases h1; cases h2
+      cases t <;> exact List.Forall₂.nil
+  | cons b1 rest1 ih =>
+      intro bits2 bs1 bs2 n hlen hlt1 hlt2 r hr
+      cases bits2 with
+      | nil => simp at hlen
+      | cons b2 rest2 =>
+      cases bs1 with
+      | nil => exact ⟨fun a h => absurd h.1 (by simp), fun a h => absurd h.1 (by simp)⟩
+      | cons x xs =>
+      cases bs2 with
+      | nil => exact ⟨fun a h => absurd h.2 (by simp), fun a h => absurd h.2 (by simp)⟩
+      | cons y ys =>
+      have hlen' : rest1.length = rest2.length := by simpa using hlen
+      have hr1 : ∀ m, Bit.var m ∈ rest1 → m < n :=
+        fun m hm => hlt1 m (List.mem_cons_of_mem _ hm)
+      have hr2 : ∀ m, Bit.var m ∈ rest2 → m < n :=
+        fun m hm => hlt2 m (List.mem_cons_of_mem _ hm)
+      have hb1 : ∀ m, b1 = Bit.var m → m < n := fun m hm => hlt1 m (by simp [hm])
+      have hb2 : ∀ m, b2 = Bit.var m → m < n := fun m hm => hlt2 m (by simp [hm])
+      have hsplit : ∀ a : Assignment c, List.Forall₂ (bitMatches a) (b1 :: rest1) (x :: xs) ∧
+          List.Forall₂ (bitMatches a) (b2 :: rest2) (y :: ys) →
+          (bitMatches a b1 x ∧ bitMatches a b2 y) ∧
+            List.Forall₂ (bitMatches a) rest1 xs ∧ List.Forall₂ (bitMatches a) rest2 ys := by
+        rintro a ⟨h1, h2⟩
+        rw [List.forall₂_cons] at h1 h2
+        exact ⟨⟨h1.1, h2.1⟩, h1.2, h2.2⟩
+      simp only [ite_bits_aux] at hr
+      by_cases heq : b1 = b2
+      · rw [if_pos heq] at hr
+        have hs := (ih rest2 xs ys n hlen' hr1 hr2 _ rfl).frame
+          (fun a => bitMatches a b1 x ∧ bitMatches a b2 y)
+          ((stableBelow_bitMatches n b1 x hb1).and (stableBelow_bitMatches n b2 y hb2))
+        subst hr
+        refine hs.imp (fun a h => ⟨(hsplit a h).2, (hsplit a h).1⟩) ?_
+        rintro a ⟨h1, h2, h3⟩
+        cases t with
+        | true => exact List.Forall₂.cons h2 h1
+        | false => exact List.Forall₂.cons (heq ▸ h3) h1
+      · rw [if_neg heq] at hr
+        have hs1 := (new_bit_step gconf { nextVarId := n } ms (if t then b1 else b2).toTerm
+          (if t then x else y) (fun a => bitMatches a b1 x ∧ bitMatches a b2 y)
+          ((stableBelow_bitMatches n b1 x hb1).and (stableBelow_bitMatches n b2 y hb2))
+          (by
+            rintro a ⟨h1, h2⟩
+            cases t with
+            | true => exact evalTerm_bitToTerm gconf a ms _ _ h1
+            | false => exact evalTerm_bitToTerm gconf a ms _ _ h2)).frame
+          (fun a => List.Forall₂ (bitMatches a) rest1 xs ∧ List.Forall₂ (bitMatches a) rest2 ys)
+          ((stableBelow_forall₂_bitMatches _ _ _ hr1).and
+            (stableBelow_forall₂_bitMatches _ _ _ hr2))
+        have hs2 := (ih rest2 xs ys (n + 1) hlen'
+            (fun m hm => Nat.lt_succ_of_lt (hr1 m hm)) (fun m hm => Nat.lt_succ_of_lt (hr2 m hm))
+            _ rfl).frame
+          (fun a => bitMatches a (Bit.var n) (if t then x else y))
+          (stableBelow_bitMatches _ _ _ (by
+            intro m hm
+            simp only [Bit.var.injEq] at hm
+            rw [← hm]; exact Nat.lt_succ_self _))
+        have hbelow : varSetBelow
+            (formulaVars (new_bit gconf { nextVarId := n } (if t then b1 else b2).toTerm).2.2)
+            (n + 1) := by
+          intro v hv
+          simp only [new_bit, formulaVars, ffVarsOfFormula, bVarsOfFormula,
+            Std.TreeSet.mem_union_iff] at hv
+          have h1 : v ∈ formulaVars (FFFormula.eq (FFTerm.var n)
+              ((if t then b1 else b2).toTerm (c := c))) ∨ v ∈ formulaVars (bool_ffvar gconf n) := by
+            simp only [formulaVars, ffVarsOfFormula, bVarsOfFormula, Std.TreeSet.mem_union_iff]
+            tauto
+          rcases h1 with h | h
+          · rcases mem_formulaVars_eq_bit n _ v h with h | ⟨m, h5, h6⟩
+            · rw [h]; exact Nat.lt_succ_self _
+            · rw [h5]
+              simp only [List.mem_singleton] at h6
+              cases t with
+              | true => exact Nat.lt_succ_of_lt (hb1 m h6.symm)
+              | false => exact Nat.lt_succ_of_lt (hb2 m h6.symm)
+          · rw [(mem_formulaVars_bool_ffvar gconf n v).mp h]; exact Nat.lt_succ_self _
+        have hs := (hs1.imp (Post' := fun a =>
+            (List.Forall₂ (bitMatches a) rest1 xs ∧ List.Forall₂ (bitMatches a) rest2 ys) ∧
+            bitMatches a (Bit.var n) (if t then x else y))
+            (fun a h => h) (fun a h => ⟨h.2, h.1⟩)).trans hs2 (Nat.le_succ n) hbelow
+        subst hr
+        refine StepOk.congr (fun _ => True) (hs.imp hsplit ?_) (fun _ _ _ _ h => h)
+          (fun _ _ => trivial) ?_
+        · rintro a ⟨h1, h2⟩
+          cases t <;> exact List.Forall₂.cons h2 h1
+        · intro a _
+          have hand : ∀ f g : FFFormula c, evalFormula gconf a (FFFormula.and f g) ms
+              = Except.ok true ↔ evalFormula gconf a f ms = Except.ok true ∧
+                evalFormula gconf a g ms = Except.ok true := by
+            intro f g
+            exact ⟨evalFormula_and_elim _ _ _ _ _, fun h => evalFormula_and_intro _ _ _ _ _ h.1 h.2⟩
+          cases t <;>
+            simp only [new_bit, evalFormula_mkAnd, hand, if_true, Bool.false_eq_true, if_false] <;>
+            tauto
+
+/-- The bits represent the number `x`, using all the `c.k` bits. -/
+def natBits {c : ZKConfig} (a : Assignment c) (bits : Bits) (x : Nat) : Prop :=
+  bits.length = c.k ∧ ∃ bs : List Bool, List.Forall₂ (bitMatches a) bits bs ∧ bitsToNat bs = x
+
+theorem stableBelow_natBits {c : ZKConfig} (n : Nat) (bits : Bits) (x : Nat)
+    (h : ∀ m, Bit.var m ∈ bits → m < n) :
+    StableBelow n (fun a : Assignment c => natBits a bits x) := by
+  rintro a a' h1 h2 ⟨h3, bs, h4, h5⟩
+  exact ⟨h3, bs, stableBelow_forall₂_bitMatches n bits bs h a a' h1 h2 h4, h5⟩
+
+theorem natBits_lt {c : ZKConfig} (a : Assignment c) (bits : Bits) (x : Nat)
+    (h : natBits a bits x) : x < 2 ^ c.k := by
+  obtain ⟨h1, bs, h2, h3⟩ := h
+  rw [← h3, ← h1, h2.length_eq]
+  exact bitsToNat_lt bs
+
+theorem natBits_zeros {c : ZKConfig} (a : Assignment c) :
+    natBits a (List.replicate c.k (Bit.const false)) 0 :=
+  ⟨by simp, _, forall₂_replicate_false a c.k, by
+    simpa [bitsToNat] using bitsToNat_append_replicate [] c.k⟩
+
+theorem length_ite_bits_aux {c : ZKConfig} (gconf : GlobalConfig c) :
+    ∀ (bits1 bits2 : Bits) (n : Nat), bits1.length = bits2.length →
+      (ite_bits_aux gconf n bits1 bits2).1.length = bits1.length := by
+  intro bits1
+  induction bits1 with
+  | nil => intro bits2 n _; rfl
+  | cons b1 bs1 ih =>
+      intro bits2 n h
+      cases bits2 with
+      | nil => simp at h
+      | cons b2 bs2 =>
+          have h' : bs1.length = bs2.length := by simpa using h
+          simp only [ite_bits_aux]
+          split <;> simp only [List.length_cons, ih _ _ h']
+
+theorem ite_bits_vars {c : ZKConfig} (gconf : GlobalConfig c) (sconf : SymExecConfig c)
+    (I : Var → Prop) (cond : FFFormula c) (bits1 bits2 : Bits)
+    (hcond : ∀ v ∈ formulaVars cond, I v) (hnames : ∀ badName, FormulaNamesBelow cond badName)
+    (h1 : ∀ v, isVarOf bits1 v → I v) (h2 : ∀ v, isVarOf bits2 v → I v) :
+    StepVars I sconf.nextVarId (ite_bits gconf sconf cond bits1 bits2).2.1
+      (ite_bits gconf sconf cond bits1 bits2).2.2 (ite_bits gconf sconf cond bits1 bits2).1 := by
+  obtain ⟨h3, h4, h5, h6⟩ := ite_bits_aux_vars gconf bits1 bits2 sconf.nextVarId _ rfl
+  have hall : ∀ v ∈ formulaVars (ite_bits gconf sconf cond bits1 bits2).2.2, I v ∨
+      (sconf.nextVarId ≤ varIndex v ∧
+        varIndex v < (ite_bits_aux gconf sconf.nextVarId bits1 bits2).2.1) := by
+    intro v hv
+    simp only [ite_bits, mem_formulaVars_mkAnd] at hv
+    have h7 := fun h => (h4 v h).imp_left (fun h => h.elim (h1 v) (h2 v))
+    rcases hv with h | h
+    · exact h7 (Or.inl h)
+    · rcases mem_formulaVars_mkIte _ _ _ v h with h | h | h
+      · exact Or.inl (hcond v h)
+      · exact h7 (Or.inr (Or.inl h))
+      · exact h7 (Or.inr (Or.inr h))
+  refine ⟨h3, fun v hv => (hall v hv).imp_right And.left, ?_, ?_, ?_⟩
+  · intro hI v hv
+    rcases hall v hv with h | h
+    · exact lt_of_lt_of_le (hI v h) h3
+    · exact h.2
+  · intro m hm
+    rcases h5 m hm with h | h
+    · exact Or.inl (h1 _ h)
+    · right
+      simp only [ite_bits, mem_formulaVars_mkAnd]
+      exact Or.inl h
+  · intro badName
+    obtain ⟨h7, h8, h9⟩ := h6 badName
+    exact FormulaNamesBelow_mkAnd _ _ _ h7 (FormulaNamesBelow_mkIte _ _ _ _ (hnames badName) h8 h9)
+
+/-- `ite_bits` chooses the number that `bits1` or `bits2` represent, depending on the value `t` of
+    the condition, which is known under the precondition `R`. -/
+theorem ite_bits_step {c : ZKConfig} (gconf : GlobalConfig c) (sconf : SymExecConfig c)
+    (ms : List (FFMacro c)) (cond : FFFormula c) (bits1 bits2 : Bits) (x1 x2 : Nat) (t : Bool)
+    (R : Assignment c → Prop) (hR : StableBelow sconf.nextVarId R)
+    (hcond : ∀ a, R a → evalFormula gconf a cond ms = Except.ok t)
+    (h1 : ∀ m, Bit.var m ∈ bits1 → m < sconf.nextVarId)
+    (h2 : ∀ m, Bit.var m ∈ bits2 → m < sconf.nextVarId)
+    (hlen1 : bits1.length = c.k) (hlen2 : bits2.length = c.k) :
+    StepOk gconf ms sconf.nextVarId (ite_bits gconf sconf cond bits1 bits2).2.2
+      (fun a => R a ∧ natBits a bits1 x1 ∧ natBits a bits2 x2)
+      (fun a => natBits a (ite_bits gconf sconf cond bits1 bits2).1 (if t then x1 else x2)) := by
+  have hs := StepOk.exists (ι := List Bool × List Bool)
+    (P := fun bs => bitsToNat bs.1 = x1 ∧ bitsToNat bs.2 = x2)
+    (fun bs _ => (ite_bits_aux_step gconf ms t bits1 bits2 bs.1 bs.2 sconf.nextVarId
+      (by rw [hlen1, hlen2]) h1 h2 _ rfl).frame R hR)
+  refine StepOk.congr R (hs.imp ?_ ?_) hR (fun a h => h.1) ?_
+  · rintro a ⟨h3, ⟨_, bs1, h4, h5⟩, _, bs2, h6, h7⟩
+    exact ⟨(bs1, bs2), ⟨h5, h7⟩, ⟨h4, h6⟩, h3⟩
+  · rintro a ⟨⟨bs1, bs2⟩, ⟨h3, h4⟩, h5, _⟩
+    refine ⟨?_, _, h5, ?_⟩
+    · simp only [ite_bits]
+      rw [length_ite_bits_aux _ _ _ _ (by rw [hlen1, hlen2]), hlen1]
+    · cases t with
+      | true => exact h3
+      | false => exact h4
+  · intro a ha
+    simp only [ite_bits, evalFormula_mkAnd, evalFormula_mkIte gconf a ms cond _ _ t (hcond a ha)]
+
+-- ---------------------------------------------------------------------------
+-- Shifts by an amount that is not a constant: the loop
+-- ---------------------------------------------------------------------------
+
+/-- `f_shift n` computes the bits of `g n`, a shift of a number by `n`. A shift by `n + m` can be
+    done in two steps. -/
+structure ShiftFnOk (c : ZKConfig) (f_shift : Nat → Bits → Bits) (g : Nat → Nat → Nat) : Prop where
+  vars : ∀ n bits m, Bit.var m ∈ f_shift n bits → Bit.var m ∈ bits
+  length : ∀ n bits, bits.length = c.k → (f_shift n bits).length ≤ c.k
+  step : ∀ (a : Assignment c) n bits x, natBits a bits x →
+    natBits a (pad_bits c.k (f_shift n bits)) (g n x)
+  zero : ∀ x, x < 2 ^ c.k → g 0 x = x
+  add : ∀ n m x, g m (g n x) = g (n + m) x
+  big : ∀ n x, x < 2 ^ c.k → c.k ≤ n → g n x = 0
+
+theorem nonConstShift_loop_vars {c : ZKConfig} (gconf : GlobalConfig c)
+    (f_shift : Nat → Bits → Bits) (g : Nat → Nat → Nat) (hf : ShiftFnOk c f_shift g) :
+    ∀ (amount : Bits) (sconf : SymExecConfig c) (i : Nat) (value : Bits),
+      StepVars (fun v => isVarOf amount v ∨ isVarOf value v) sconf.nextVarId
+        (seExprBitwiseNonConstShift_loop gconf sconf f_shift amount i value).2.1
+        (seExprBitwiseNonConstShift_loop gconf sconf f_shift amount i value).2.2
+        (seExprBitwiseNonConstShift_loop gconf sconf f_shift amount i value).1 := by
+  intro amount
+  induction amount with
+  | nil => intro sconf i value; exact StepVars.refl _ _ _ (fun m hm => Or.inr ⟨m, rfl, hm⟩)
+  | cons b rest ih =>
+      intro sconf i value
+      have hshift : ∀ v, isVarOf (pad_bits c.k (f_shift (2 ^ i) value)) v → isVarOf value v := by
+        rintro v ⟨m, h1, h2⟩
+        exact ⟨m, h1, hf.vars _ _ _ ((mem_pad_bits _ _ _).mp h2)⟩
+      have hrest : ∀ v, isVarOf rest v → isVarOf (b :: rest) v := by
+        rintro v ⟨m, h1, h2⟩; exact ⟨m, h1, List.mem_cons_of_mem _ h2⟩
+      rcases b with (_ | _) | b
+      · exact (ih sconf (i + 1) value).imp (fun v h => h.imp_left (hrest v))
+      · exact (ih sconf (i + 1) _).imp (fun v h => h.imp (hrest v) (hshift v))
+      · simp only [seExprBitwiseNonConstShift_loop]
+        have h1 := ite_bits_vars gconf sconf
+          (fun v => isVarOf (Bit.var b :: rest) v ∨ isVarOf value v)
+          (FFFormula.eq (FFTerm.var b) (FFTerm.val 1))
+          (pad_bits c.k (f_shift (2 ^ i) value)) value
+          (by
+            intro v hv
+            simp only [formulaVars, ffVarsOfFormula, bVarsOfFormula, ffVarsOfTerm, bVarsOfTerm,
+              Std.TreeSet.mem_union_iff, mem_singletonVarSet, not_mem_emptyVarSet, or_false] at hv
+            exact Or.inl ⟨b, hv, by simp⟩)
+          (fun _ => ⟨trivial, trivial⟩) (fun v h => Or.inr (hshift v h)) (fun v h => Or.inr h)
+        refine h1.trans (J := fun v => (isVarOf (Bit.var b :: rest) v ∨ isVarOf value v) ∨
+            v ∈ formulaVars (ite_bits gconf sconf (FFFormula.eq (FFTerm.var b) (FFTerm.val 1))
+              (pad_bits c.k (f_shift (2 ^ i) value)) value).2.2)
+          ((ih { sconf with nextVarId := (ite_bits gconf sconf
+              (FFFormula.eq (FFTerm.var b) (FFTerm.val 1))
+              (pad_bits c.k (f_shift (2 ^ i) value)) value).2.1 } (i + 1)
+            (ite_bits gconf sconf (FFFormula.eq (FFTerm.var b) (FFTerm.val 1))
+              (pad_bits c.k (f_shift (2 ^ i) value)) value).1).imp ?_)
+          (fun v h => h) (fun m hm => Or.inr hm)
+        rintro v (h | ⟨m, h2, h3⟩)
+        · exact Or.inl (Or.inl (hrest v h))
+        · rw [h2]; exact h1.bits m h3
+
+theorem nonConstShift_loop_step {c : ZKConfig} (gconf : GlobalConfig c) (ms : List (FFMacro c))
+    (f_shift : Nat → Bits → Bits) (g : Nat → Nat → Nat) (hf : ShiftFnOk c f_shift g) :
+    ∀ (amount : Bits) (as : List Bool) (sconf : SymExecConfig c) (i : Nat) (value : Bits) (x : Nat),
+      (∀ m, Bit.var m ∈ amount → m < sconf.nextVarId) →
+      (∀ m, Bit.var m ∈ value → m < sconf.nextVarId) →
+      value.length = c.k →
+      StepOk gconf ms sconf.nextVarId
+        (seExprBitwiseNonConstShift_loop gconf sconf f_shift amount i value).2.2
+        (fun a => List.Forall₂ (bitMatches a) amount as ∧ natBits a value x)
+        (fun a => natBits a
+          (seExprBitwiseNonConstShift_loop gconf sconf f_shift amount i value).1
+          (g (2 ^ i * bitsToNat as) x)) := by
+  intro amount
+  induction amount with
+  | nil =>
+      intro as sconf i value x _ _ _
+      apply StepOk.refl
+      rintro a ⟨h1, h2⟩
+      cases h1
+      simp only [bitsToNat, Nat.mul_zero, hf.zero x (natBits_lt a _ _ h2)]
+      exact h2
+  | cons b rest ih =>
+      intro as sconf i value x hlt1 hlt2 hlen
+      cases as with
+      | nil => exact ⟨fun a h => absurd h.1 (by simp), fun a h => absurd h.1 (by simp)⟩
+      | cons d ds =>
+      have hr : ∀ m, Bit.var m ∈ rest → m < sconf.nextVarId :=
+        fun m hm => hlt1 m (List.mem_cons_of_mem _ hm)
+      have hsv : ∀ m, Bit.var m ∈ pad_bits c.k (f_shift (2 ^ i) value) → m < sconf.nextVarId :=
+        fun m hm => hlt2 m (hf.vars _ _ _ ((mem_pad_bits _ _ _).mp hm))
+      have hsl := length_pad_bits c.k _ (hf.length (2 ^ i) value hlen)
+      -- the amount that is left for the next steps
+      have harith : ∀ y : Nat, 2 ^ i * (d.toNat + 2 * y) = 2 ^ i * d.toNat + 2 ^ (i + 1) * y := by
+        intro y; rw [Nat.pow_succ]; ring
+      rcases b with (_ | _) | b
+      · cases d with
+        | true => exact ⟨fun a h => absurd h.1 (by simp [bitMatches]),
+            fun a h => absurd h.1 (by simp [bitMatches])⟩
+        | false =>
+            refine (ih ds sconf (i + 1) value x hr hlt2 hlen).imp ?_ ?_
+            · rintro a ⟨h1, h2⟩
+              rw [List.forall₂_cons] at h1
+              exact ⟨h1.2, h2⟩
+            · intro a h
+              have h3 : 2 ^ i * bitsToNat (false :: ds) = 2 ^ (i + 1) * bitsToNat ds := by
+                rw [bitsToNat, harith]; simp
+              rw [h3]; exact h
+      · cases d with
+        | false => exact ⟨fun a h => absurd h.1 (by simp [bitMatches]),
+            fun a h => absurd h.1 (by simp [bitMatches])⟩
+        | true =>
+            refine (ih ds sconf (i + 1) _ (g (2 ^ i) x) hr hsv hsl).imp ?_ ?_
+            · rintro a ⟨h1, h2⟩
+              rw [List.forall₂_cons] at h1
+              exact ⟨h1.2, hf.step a _ _ _ h2⟩
+            · intro a h
+              have h3 : 2 ^ i * bitsToNat (true :: ds) = 2 ^ i + 2 ^ (i + 1) * bitsToNat ds := by
+                rw [bitsToNat, harith]; simp
+              rw [hf.add] at h
+              rw [h3]; exact h
+      · have hb : b < sconf.nextVarId := hlt1 b (by simp)
+        have hV := ite_bits_vars gconf sconf (fun v => varIndex v < sconf.nextVarId)
+          (FFFormula.eq (FFTerm.var b) (FFTerm.val 1))
+          (pad_bits c.k (f_shift (2 ^ i) value)) value
+          (by
+            intro v hv
+            simp only [formulaVars, ffVarsOfFormula, bVarsOfFormula, ffVarsOfTerm, bVarsOfTerm,
+              Std.TreeSet.mem_union_iff, mem_singletonVarSet, not_mem_emptyVarSet, or_false] at hv
+            rw [hv]; exact hb)
+          (fun _ => ⟨trivial, trivial⟩)
+          (by rintro v ⟨m, h1, h2⟩; rw [h1]; exact hsv m h2)
+          (by rintro v ⟨m, h1, h2⟩; rw [h1]; exact hlt2 m h2)
+        have hS := (ite_bits_step gconf sconf ms (FFFormula.eq (FFTerm.var b) (FFTerm.val 1))
+          (pad_bits c.k (f_shift (2 ^ i) value)) value (g (2 ^ i) x) x d
+          (fun a => bitMatches a (Bit.var b) d)
+          (stableBelow_bitMatches _ _ _ (by
+            intro m hm
+            simp only [Bit.var.injEq] at hm
+            rw [← hm]; exact hb))
+          (by
+            intro a ha
+            simp only [bitMatches] at ha
+            cases d <;> simp [evalFormula, evalTerm, ha])
+          hsv hlt2 hsl hlen).frame (fun a => List.Forall₂ (bitMatches a) rest ds)
+          (stableBelow_forall₂_bitMatches _ _ _ hr)
+        have hlenO : (ite_bits gconf sconf (FFFormula.eq (FFTerm.var b) (FFTerm.val 1))
+            (pad_bits c.k (f_shift (2 ^ i) value)) value).1.length = c.k := by
+          simp only [ite_bits]
+          rw [length_ite_bits_aux _ _ _ _ (by rw [hsl, hlen]), hsl]
+        have hbelow := hV.below (fun v h => h)
+        have hS2 := ih ds { sconf with nextVarId := (ite_bits gconf sconf
+              (FFFormula.eq (FFTerm.var b) (FFTerm.val 1))
+              (pad_bits c.k (f_shift (2 ^ i) value)) value).2.1 } (i + 1)
+            (ite_bits gconf sconf (FFFormula.eq (FFTerm.var b) (FFTerm.val 1))
+              (pad_bits c.k (f_shift (2 ^ i) value)) value).1 (if d then g (2 ^ i) x else x)
+            (fun m hm => lt_of_lt_of_le (hr m hm) hV.mono)
+            (by
+              intro m hm
+              rcases hV.bits m hm with h | h
+              · exact lt_of_lt_of_le h hV.mono
+              · exact hbelow _ h) hlenO
+        simp only [seExprBitwiseNonConstShift_loop]
+        refine (hS.imp (Post' := fun a => List.Forall₂ (bitMatches a) rest ds ∧ natBits a
+            (ite_bits gconf sconf (FFFormula.eq (FFTerm.var b) (FFTerm.val 1))
+              (pad_bits c.k (f_shift (2 ^ i) value)) value).1 (if d then g (2 ^ i) x else x))
+            ?_ (fun a h => ⟨h.2, h.1⟩)).trans (hS2.imp (fun a h => h) ?_) hV.mono hbelow
+        · rintro a ⟨h1, h2⟩
+          rw [List.forall₂_cons] at h1
+          exact ⟨⟨h1.1, hf.step a _ _ _ h2, h2⟩, h1.2⟩
+        · intro a h
+          rw [bitsToNat, harith]
+          cases d with
+          | true =>
+              simp only [if_true] at h
+              rw [hf.add] at h
+              simpa using h
+          | false => simpa using h
+
+-- ---------------------------------------------------------------------------
+-- Shifts by an amount that is not a constant: when the amount is at least k
+-- ---------------------------------------------------------------------------
+
+theorem k_ge_two (c : ZKConfig) : 2 ≤ c.k := by
+  have h1 := p_lt_two_pow c
+  have h2 := c.p_gt_two
+  have h3 : c.k ≠ 0 := NeZero.ne c.k
+  by_contra h
+  have : c.k = 1 := by omega
+  rw [this] at h1
+  omega
+
+theorem k_le_shiftBits (c : ZKConfig) : c.k ≤ 2 ^ numOfShiftBits c := by
+  have h : c.k - 1 < 2 ^ ((c.k - 1).log2 + 1) := Nat.lt_log2_self
+  unfold numOfShiftBits
+  omega
+
+theorem two_mul_le_two_pow (n : Nat) : 2 * n ≤ 2 ^ n := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+      rw [Nat.pow_succ]
+      rcases Nat.eq_zero_or_pos n with h | h
+      · subst h; simp
+      · have : 2 ≤ 2 ^ n := le_trans (by omega) ih
+        omega
+
+/-- The range `0..k-1` contains exactly the amounts that are smaller than `k`. -/
+theorem evalFormula_range_lt_k {c : ZKConfig} (gconf : GlobalConfig c) (a : Assignment c)
+    (ms : List (FFMacro c)) (t : FFTerm c) (v : FF c)
+    (ht : evalTerm gconf a t ms = Except.ok v) :
+    evalFormula gconf a (FFFormula.range t 0 ((c.k - 1 : Nat) : FF c)) ms =
+      Except.ok (decide (v.val < c.k)) := by
+  have hk := k_ge_two c
+  have hp1 := two_pow_pred_lt_p c
+  have hp2 := two_mul_le_two_pow (c.k - 1)
+  have hmid := c.midpoint_ok
+  have hgt := c.p_gt_two
+  have hv := ZMod.val_lt v
+  have h0 : toSigned (0 : FF c) = 0 := by
+    rw [toSigned, ZMod.val_zero, if_pos (by omega)]; rfl
+  have hu : toSigned ((c.k - 1 : Nat) : FF c) = ((c.k - 1 : Nat) : Int) := by
+    rw [toSigned, ZMod.val_cast_of_lt (by omega), if_pos (by omega)]
+  have h1 : (toSigned (0 : FF c) ≤ toSigned v ∧
+      toSigned v ≤ toSigned ((c.k - 1 : Nat) : FF c)) ↔ v.val < c.k := by
+    rw [h0, hu, toSigned]
+    split <;> omega
+  simp only [evalFormula, ht]
+  by_cases h2 : toSigned (0 : FF c) ≤ toSigned v <;>
+    by_cases h3 : toSigned v ≤ toSigned ((c.k - 1 : Nat) : FF c) <;>
+    simp only [evalLe, h2, h3, if_true, if_false] <;>
+    simp only [h2, h3, and_self, and_true, and_false, true_iff, false_iff] at h1 <;>
+    simp [h1]
+
+theorem bitsToNat_take_drop (m : Nat) :
+    ∀ bs : List Bool, bitsToNat bs = bitsToNat (bs.take m) + 2 ^ m * bitsToNat (bs.drop m) := by
+  induction m with
+  | zero => intro bs; simp [bitsToNat]
+  | succ m ih =>
+      intro bs
+      cases bs with
+      | nil => simp [bitsToNat]
+      | cons b rest =>
+          simp only [List.take_succ_cons, List.drop_succ_cons, bitsToNat]
+          rw [ih rest, Nat.pow_succ]; ring
+
+theorem bitsToNat_all_false {c : ZKConfig} (a : Assignment c) :
+    ∀ (bits : Bits) (bs : List Bool), List.Forall₂ (bitMatches a) bits bs →
+      (∀ b ∈ bits, b = Bit.const false) → bitsToNat bs = 0 := by
+  intro bits bs h
+  induction h with
+  | nil => intro _; rfl
+  | @cons bit b bits bs hd _ ih =>
+      intro hall
+      have h1 := hall bit (List.mem_cons_self ..)
+      subst h1
+      simp only [bitMatches] at hd
+      subst hd
+      simp [bitsToNat, ih (fun b hb => hall b (List.mem_cons_of_mem _ hb))]
+
+theorem bitsToNat_pos_of_true {c : ZKConfig} (a : Assignment c) :
+    ∀ (bits : Bits) (bs : List Bool), List.Forall₂ (bitMatches a) bits bs →
+      Bit.const true ∈ bits → 1 ≤ bitsToNat bs := by
+  intro bits bs h
+  induction h with
+  | nil => intro h; simp at h
+  | @cons bit b bits bs hd _ ih =>
+      intro hin
+      rcases List.mem_cons.mp hin with h1 | h1
+      · subst h1
+        simp only [bitMatches] at hd
+        subst hd
+        simp [bitsToNat]
+      · have := ih h1
+        simp only [bitsToNat]; omega
+
+theorem nonConstShift_aux_vars {c : ZKConfig} (gconf : GlobalConfig c) (sconf : SymExecConfig c)
+    (I : Var → Prop) (f_shift : Nat → Bits → Bits) (g : Nat → Nat → Nat)
+    (hf : ShiftFnOk c f_shift g) (t : FFTerm c) (amount value : Bits)
+    (ht : ∀ v, v ∈ ffVarsOfTerm t ∨ v ∈ bVarsOfTerm t → I v)
+    (hnames : ∀ badName, TermNamesBelow t badName)
+    (h1 : ∀ v, isVarOf amount v → I v) (h2 : ∀ v, isVarOf value v → I v) :
+    StepVars I sconf.nextVarId
+      (seExprBitwiseNonConstShift_aux gconf sconf f_shift t amount value).2.1
+      (seExprBitwiseNonConstShift_aux gconf sconf f_shift t amount value).2.2
+      (seExprBitwiseNonConstShift_aux gconf sconf f_shift t amount value).1 := by
+  have hz : ∀ m, Bit.var m ∉ List.replicate c.k (Bit.const false) := by
+    intro m hm; simp [List.mem_replicate] at hm
+  have hloop := (nonConstShift_loop_vars gconf f_shift g hf
+    (amount.take (numOfShiftBits c)) sconf 0 value).imp (J := I) (by
+      rintro v (⟨m, h3, h4⟩ | h)
+      · exact h1 v ⟨m, h3, List.mem_of_mem_take h4⟩
+      · exact h2 v h)
+  simp only [seExprBitwiseNonConstShift_aux]
+  split
+  · exact StepVars.refl _ _ _ (fun m hm => absurd hm (hz m))
+  · split
+    · exact hloop
+    · generalize seExprBitwiseNonConstShift_loop gconf sconf f_shift
+        (amount.take (numOfShiftBits c)) 0 value = r at hloop
+      refine hloop.trans (J := fun v => I v ∨ v ∈ formulaVars r.2.2)
+        (ite_bits_vars gconf { sconf with nextVarId := r.2.1 } _ _ _ _ ?_ ?_ ?_ ?_)
+        (fun v h => h) (fun m hm => Or.inr hm)
+      · intro v hv
+        simp only [formulaVars, ffVarsOfFormula, bVarsOfFormula, Std.TreeSet.mem_union_iff] at hv
+        exact Or.inl (ht v hv)
+      · intro badName; exact hnames badName
+      · rintro v ⟨m, h3, h4⟩; rw [h3]; exact hloop.bits m h4
+      · rintro v ⟨m, h3, h4⟩; exact absurd h4 (hz m)
+
+theorem nonConstShift_aux_step {c : ZKConfig} (gconf : GlobalConfig c) (ms : List (FFMacro c))
+    (sconf : SymExecConfig c) (f_shift : Nat → Bits → Bits) (g : Nat → Nat → Nat)
+    (hf : ShiftFnOk c f_shift g) (t : FFTerm c) (v2 : FF c) (amount value : Bits)
+    (as : List Bool) (x : Nat) (has : bitsToNat as = v2.val)
+    (hT : StableBelow sconf.nextVarId (fun a => evalTerm gconf a t ms = Except.ok v2))
+    (h1 : ∀ m, Bit.var m ∈ amount → m < sconf.nextVarId)
+    (h2 : ∀ m, Bit.var m ∈ value → m < sconf.nextVarId) (hlen : value.length = c.k) :
+    StepOk gconf ms sconf.nextVarId
+      (seExprBitwiseNonConstShift_aux gconf sconf f_shift t amount value).2.2
+      (fun a => evalTerm gconf a t ms = Except.ok v2 ∧
+        List.Forall₂ (bitMatches a) amount as ∧ natBits a value x)
+      (fun a => natBits a (seExprBitwiseNonConstShift_aux gconf sconf f_shift t amount value).1
+        (g v2.val x)) := by
+  have hsplit := bitsToNat_take_drop (numOfShiftBits c) as
+  rw [has] at hsplit
+  have hk := k_le_shiftBits c
+  have hge : 1 ≤ bitsToNat (as.drop (numOfShiftBits c)) → c.k ≤ v2.val := by
+    intro h
+    have := Nat.mul_le_mul_left (2 ^ numOfShiftBits c) h
+    omega
+  have htake : ∀ m, Bit.var m ∈ amount.take (numOfShiftBits c) → m < sconf.nextVarId :=
+    fun m hm => h1 m (List.mem_of_mem_take hm)
+  have hloop := nonConstShift_loop_step gconf ms f_shift g hf (amount.take (numOfShiftBits c))
+    (as.take (numOfShiftBits c)) sconf 0 value x htake h2 hlen
+  simp only [Nat.pow_zero, Nat.one_mul] at hloop
+  simp only [seExprBitwiseNonConstShift_aux]
+  split
+  · -- the amount is known to be too large
+    rename_i hin
+    apply StepOk.refl
+    rintro a ⟨_, h3, h4⟩
+    rw [hf.big _ _ (natBits_lt a _ _ h4) (hge (bitsToNat_pos_of_true a _ _
+      (List.forall₂_drop _ h3) hin))]
+    exact natBits_zeros a
+  · split
+    · -- the amount is known to be in the range covered by the loop
+      rename_i _ hall
+      by_cases hz : bitsToNat (as.drop (numOfShiftBits c)) = 0
+      · rw [hz, Nat.mul_zero, Nat.add_zero] at hsplit
+        rw [hsplit]
+        exact hloop.imp (fun a h => ⟨List.forall₂_take _ h.2.1, h.2.2⟩) (fun a h => h)
+      · have hno : ∀ a : Assignment c, ¬ List.Forall₂ (bitMatches a) amount as := fun a h =>
+          hz (bitsToNat_all_false a _ _ (List.forall₂_drop _ h) hall)
+        exact ⟨fun a h => absurd h.2.1 (hno a), fun a h => absurd h.2.1 (hno a)⟩
+    · have hV := nonConstShift_loop_vars gconf f_shift g hf
+        (amount.take (numOfShiftBits c)) sconf 0 value
+      have hI : ∀ v, isVarOf (amount.take (numOfShiftBits c)) v ∨ isVarOf value v →
+          varIndex v < sconf.nextVarId := by
+        rintro v (⟨m, h3, h4⟩ | ⟨m, h3, h4⟩)
+        · rw [h3]; exact htake m h4
+        · rw [h3]; exact h2 m h4
+      have hbelow := hV.below hI
+      generalize seExprBitwiseNonConstShift_loop gconf sconf f_shift
+        (amount.take (numOfShiftBits c)) 0 value = r at hloop hV hbelow
+      have hr : ∀ m, Bit.var m ∈ r.1 → m < r.2.1 := by
+        intro m hm
+        rcases hV.bits m hm with h | h
+        · exact lt_of_lt_of_le (hI _ h) hV.mono
+        · exact hbelow _ h
+      by_cases hrlen : r.1.length = c.k
+      · have hS := ite_bits_step gconf { sconf with nextVarId := r.2.1 } ms
+          (FFFormula.range t 0 ((c.k - 1 : Nat) : FF c)) r.1
+          (List.replicate c.k (Bit.const false)) (g (bitsToNat (as.take (numOfShiftBits c))) x) 0
+          (decide (v2.val < c.k)) (fun a => evalTerm gconf a t ms = Except.ok v2)
+          (fun a a' h3 h4 h5 => hT a a' (fun m hm => h3 m (lt_of_lt_of_le hm hV.mono)) h4 h5)
+          (fun a ha => evalFormula_range_lt_k gconf a ms t v2 ha) hr
+          (by intro m hm; simp [List.mem_replicate] at hm) hrlen (by simp)
+        have hS1 := (hloop.frame (fun a => (evalTerm gconf a t ms = Except.ok v2 ∧ x < 2 ^ c.k))
+          (hT.and (fun _ _ _ _ h => h)))
+        refine (hS1.imp (Post' := fun a => (evalTerm gconf a t ms = Except.ok v2 ∧
+            natBits a r.1 (g (bitsToNat (as.take (numOfShiftBits c))) x) ∧
+            natBits a (List.replicate c.k (Bit.const false)) 0) ∧ x < 2 ^ c.k) ?_ ?_).trans
+          ((hS.frame (fun _ => x < 2 ^ c.k) (fun _ _ _ _ h => h)).imp (fun a h => h) ?_)
+          hV.mono hbelow
+        · rintro a ⟨h3, h4, h5⟩
+          exact ⟨⟨List.forall₂_take _ h4, h5⟩, h3, natBits_lt a _ _ h5⟩
+        · rintro a ⟨h3, h4, h5⟩
+          exact ⟨⟨h4, h3, natBits_zeros a⟩, h5⟩
+        · rintro a ⟨h3, h4⟩
+          by_cases hlt : v2.val < c.k
+          · have hz : bitsToNat (as.drop (numOfShiftBits c)) = 0 := by
+              by_contra hne
+              have := hge (Nat.one_le_iff_ne_zero.mpr hne)
+              omega
+            rw [hz, Nat.mul_zero, Nat.add_zero] at hsplit
+            simp only [hlt, decide_true, if_true] at h3
+            rw [hsplit]; exact h3
+          · simp only [hlt, decide_false, Bool.false_eq_true, if_false] at h3
+            rw [hf.big _ _ h4 (by omega)]; exact h3
+      · -- it cannot happen, the loop returns k bits
+        exact ⟨fun a h => by
+            obtain ⟨a', _, _, _, h3⟩ := hloop.sound a ⟨List.forall₂_take _ h.2.1, h.2.2⟩
+            exact absurd h3.1 hrlen,
+          fun a h => by
+            obtain ⟨a', _, _, _, h3⟩ := hloop.sound a ⟨List.forall₂_take _ h.2.1, h.2.2⟩
+            exact absurd h3.1 hrlen⟩
+
+-- ---------------------------------------------------------------------------
+-- Shifts by an amount that is not a constant: the two shifts
+-- ---------------------------------------------------------------------------
+
+/-- The variables of the term of a simple expression are in the symbolic environment. -/
+theorem simpleSymValToTerm_vars_subset {c : ZKConfig} (symEnv : SymEnv c) (s : SimpleExpr c)
+    (sv : SimpleSymVal c) (h : resolveSimpleExpr symEnv s = Except.ok sv) (v : Var)
+    (hv : v ∈ ffVarsOfTerm (simpleSymValToTerm sv) ∨ v ∈ bVarsOfTerm (simpleSymValToTerm sv)) :
+    v ∈ symEnvVars symEnv := by
+  apply Corellzk2smt.SymExec.Correctness.Lemmas.resolveSimpleExpr_vars_subset symEnv s sv h
+  cases sv with
+  | const _ =>
+      simp only [simpleSymValToTerm, ffVarsOfTerm, bVarsOfTerm, not_mem_emptyVarSet,
+        or_self] at hv
+  | ffvar vbr =>
+      simp only [simpleSymValToTerm, ffVarsOfTerm, bVarsOfTerm, not_mem_emptyVarSet, or_false,
+        mem_singletonVarSet] at hv
+      simp only [simpleValVars, simpleValOwnVars, Std.TreeSet.mem_union_iff, mem_singletonVarSet]
+      exact Or.inl hv
+
+theorem shl_bits_fnOk (c : ZKConfig) :
+    ShiftFnOk c (shl_bits c) (fun n x => (x <<< n) % 2 ^ c.k) where
+  vars n := (shl_bits_ok c n).vars
+  length n bits h := (shl_bits_ok c n).length bits (le_of_eq h)
+  step a n bits x h := by
+    obtain ⟨h1, bs, h2, h3⟩ := h
+    refine ⟨length_pad_bits _ _ ((shl_bits_ok c n).length bits (le_of_eq h1)), _,
+      pad_bits_matches a _ _ _ ((shl_bits_ok c n).matches_ a bits bs h2), ?_⟩
+    rw [bitsToNat_append_replicate, bitsToNat_shl, h3]
+  zero x h := by simp [Nat.mod_eq_of_lt h]
+  add n m x := by
+    simp only [Nat.shiftLeft_eq, Nat.pow_add]
+    rw [Nat.mod_mul_mod, Nat.mul_assoc]
+  big n x _ h := by
+    simp only [Nat.shiftLeft_eq]
+    exact Nat.mod_eq_zero_of_dvd (Dvd.dvd.mul_left (pow_dvd_pow 2 h) x)
+
+theorem shr_bits_fnOk (c : ZKConfig) : ShiftFnOk c shr_bits (fun n x => x >>> n) where
+  vars n := (shr_bits_ok (c := c) n).vars
+  length n bits h := (shr_bits_ok n).length bits (le_of_eq h)
+  step a n bits x h := by
+    obtain ⟨h1, bs, h2, h3⟩ := h
+    refine ⟨length_pad_bits _ _ ((shr_bits_ok n).length bits (le_of_eq h1)), _,
+      pad_bits_matches a _ _ _ ((shr_bits_ok n).matches_ a bits bs h2), ?_⟩
+    rw [bitsToNat_append_replicate, bitsToNat_shr, h3]
+  zero x _ := by simp
+  add n m x := by simp only [Nat.shiftRight_add]
+  big n x h1 h2 := by
+    simp only [Nat.shiftRight_eq_div_pow]
+    exact Nat.div_eq_of_lt (lt_of_lt_of_le h1 (Nat.pow_le_pow_right (by omega) h2))
+
+theorem seExprBitwiseNonConstShift_correct {c : ZKConfig} (gconf : GlobalConfig c)
+    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (e1 e2 : SimpleExpr c)
+    (f_shift : Nat → Bits → Bits) (g : Nat → Nat → Nat) (hf : ShiftFnOk c f_shift g) (ltP : Bool)
+    (evalOp : FF c → FF c → FF c)
+    (hval : ∀ v1 v2 : FF c, (g v2.val v1.val : FF c) = evalOp v1 v2 ∧
+      (ltP = true → g v2.val v1.val < c.p))
+    (concrete : Env c → Except String (FF c))
+    (hconcrete : ∀ env val, concrete env = Except.ok val ↔ ∃ v1 v2,
+      evalSimpleExprToFFValue env e1 = Except.ok v1 ∧
+      evalSimpleExprToFFValue env e2 = Except.ok v2 ∧ evalOp v1 v2 = val) :
+    TranslatesExprCorrectly gconf sconf specs concrete
+      (fun symEnv => seExprBitwiseNonConstShift gconf sconf symEnv e1 e2 f_shift ltP) := by
+  intro symEnv hbelow espec heq
+  simp only [seExprBitwiseNonConstShift] at heq
+  cases h0 : resolveSimpleExpr symEnv e2 with
+  | error msg => rw [h0] at heq; simp at heq
+  | ok sv =>
+  rw [h0] at heq
+  simp only at heq
+  cases h1 : binexpn gconf { sconf with nextVarId := sconf.nextVarId + 1 } symEnv e1 with
+  | error msg => rw [h1] at heq; simp at heq
+  | ok spec1 =>
+  rw [h1] at heq
+  simp only at heq
+  cases h2 : binexpn gconf { sconf with nextVarId := spec1.nextVarId } spec1.outSymEnv e2 with
+  | error msg => rw [h2] at heq; simp at heq
+  | ok spec2 =>
+  rw [h2] at heq
+  simp only [Except.ok.injEq] at heq
+  have ok1 := binexpn_ok gconf _ symEnv e1 spec1 h1
+  have ok2 := binexpn_ok gconf _ spec1.outSymEnv e2 spec2 h2
+  simp only at ok1 ok2
+  -- the term of the amount
+  have htvars := simpleSymValToTerm_vars_subset symEnv e2 sv h0
+  have hauxV := nonConstShift_aux_vars gconf { sconf with nextVarId := spec2.nextVarId }
+    (fun v => (v ∈ symEnvVars symEnv ∨ v ∈ formulaVars spec1.f) ∨ v ∈ formulaVars spec2.f)
+    f_shift g hf (simpleSymValToTerm sv) spec2.bits (pad_bits c.k spec1.bits)
+    (fun v hv => Or.inl (Or.inl (htvars v hv)))
+    (fun badName => simpleSymValToTerm_names_below sv badName)
+    (by
+      rintro v ⟨m, h3, h4⟩
+      rcases ok2.vars.bits m h4 with h | h
+      · exact Or.inl (h3 ▸ ok1.envVars _ h)
+      · exact Or.inr (h3 ▸ h))
+    (by
+      rintro v ⟨m, h3, h4⟩
+      exact Or.inl (h3 ▸ ok1.vars.bits m ((mem_pad_bits _ _ _).mp h4)))
+  have hauxS := fun v2 as x => nonConstShift_aux_step gconf (macrosOf specs)
+    { sconf with nextVarId := spec2.nextVarId } f_shift g hf (simpleSymValToTerm sv) v2
+    spec2.bits (pad_bits c.k spec1.bits) as x
+  generalize seExprBitwiseNonConstShift_aux gconf { sconf with nextVarId := spec2.nextVarId }
+    f_shift (simpleSymValToTerm sv) spec2.bits (pad_bits c.k spec1.bits) = r
+    at heq hauxV hauxS
+  obtain ⟨outBits, nextVarId, f⟩ := r
+  simp only at heq hauxV hauxS
+  have hbelow1 : varSetBelow (symEnvVars symEnv) (sconf.nextVarId + 1) :=
+    fun v hv => Nat.lt_succ_of_lt (hbelow v hv)
+  have hf1 := ok1.vars.below hbelow1
+  have henv1 : varSetBelow (symEnvVars spec1.outSymEnv) spec1.nextVarId := by
+    intro v hv
+    rcases ok1.envVars v hv with h | h
+    · exact lt_of_lt_of_le (hbelow1 v h) ok1.vars.mono
+    · exact hf1 v h
+  have hf2 := ok2.vars.below henv1
+  have henv2 : varSetBelow (symEnvVars spec2.outSymEnv) spec2.nextVarId := by
+    intro v hv
+    rcases ok2.envVars v hv with h | h
+    · exact lt_of_lt_of_le (henv1 v h) ok2.vars.mono
+    · exact hf2 v h
+  have hb1 : ∀ m, Bit.var m ∈ spec1.bits → m < spec1.nextVarId := by
+    intro m hm
+    rcases ok1.vars.bits m hm with h | h
+    · exact lt_of_lt_of_le (hbelow1 _ h) ok1.vars.mono
+    · exact hf1 _ h
+  have hb2 : ∀ m, Bit.var m ∈ spec2.bits → m < spec2.nextVarId := by
+    intro m hm
+    rcases ok2.vars.bits m hm with h | h
+    · exact lt_of_lt_of_le (henv1 _ h) ok2.vars.mono
+    · exact hf2 _ h
+  have hT : ∀ (v2 : FF c) (n : Nat), sconf.nextVarId ≤ n → StableBelow n (fun a : Assignment c =>
+      evalTerm gconf a (simpleSymValToTerm sv) (macrosOf specs) = Except.ok v2) := by
+    intro v2 n hn a a' h3 h4 h5
+    rw [← h5]
+    apply evalTerm_congr
+    · intro m hm; exact h3 m (lt_of_lt_of_le (hbelow _ (htvars _ (Or.inl hm))) hn)
+    · intro m _; rw [h4]
+  have hle1 : sconf.nextVarId ≤ spec1.nextVarId := le_trans (Nat.le_succ _) ok1.vars.mono
+  refine bitwiseResult_correct gconf specs sconf symEnv _ ltP concrete hbelow ?_ ?_ ?_ ?_
+    espec heq
+  · refine StepVars.trans (J := fun v => v ∈ symEnvVars symEnv ∨ v ∈ formulaVars spec1.f)
+      (bits2 := outBits) ok1.vars ?_ (fun v h => h) (fun m hm => Or.inr hm)
+    exact StepVars.trans
+      (J := fun v => (v ∈ symEnvVars symEnv ∨ v ∈ formulaVars spec1.f) ∨ v ∈ formulaVars spec2.f)
+      (bits2 := outBits) (ok2.vars.imp ok1.envVars) hauxV (fun v h => h) (fun m hm => Or.inr hm)
+  · intro v hv
+    simp only [mem_formulaVars_mkAnd]
+    rcases ok2.envVars v hv with h | h
+    · exact (ok1.envVars v h).imp_right Or.inl
+    · exact Or.inr (Or.inr (Or.inl h))
+  · intro env val hv
+    obtain ⟨v1, v2, hv1, hv2, hv3⟩ := (hconcrete env val).mp hv
+    have hTenv : ∀ a : Assignment c, EnvMatches a symEnv env →
+        evalTerm gconf a (simpleSymValToTerm sv) (macrosOf specs) = Except.ok v2 := by
+      intro a ha
+      obtain ⟨v, h3, h4⟩ := resolveSimpleExpr_correct symEnv e2 env a sv ha h0
+      rw [hv2] at h3
+      injection h3 with h3
+      subst h3
+      exact evalTerm_simpleSymValToTerm gconf a sv v2 _ h4
+    have s1 := (ok1.step (macrosOf specs) env v1 hbelow1 hv1).frame _
+      (hT v2 (sconf.nextVarId + 1) (Nat.le_succ _))
+    have s2 := (ok2.step (macrosOf specs) env v2 henv1 hv2).frame
+      (fun a => bitsMatch a spec1.bits v1 ∧
+        evalTerm gconf a (simpleSymValToTerm sv) (macrosOf specs) = Except.ok v2)
+      ((stableBelow_bitsMatch _ _ _ hb1).and (hT v2 _ hle1))
+    have s3 : StepOk gconf (macrosOf specs) spec2.nextVarId f
+        (fun a => (EnvMatches a spec2.outSymEnv env ∧ bitsMatch a spec2.bits v2) ∧
+          bitsMatch a spec1.bits v1 ∧
+            evalTerm gconf a (simpleSymValToTerm sv) (macrosOf specs) = Except.ok v2)
+        (fun a => EnvMatches a spec2.outSymEnv env ∧ resultBits ltP outBits val a) := by
+      -- `spec1` can have at most `c.k` bits if there is a matching assignment
+      by_cases hk1 : spec1.bits.length ≤ c.k
+      · have s := StepOk.exists (ι := List Bool) (P := fun as => bitsToNat as = v2.val)
+          (fun as has => (hauxS v2 as v1.val has
+            (hT v2 _ (le_trans hle1 ok2.vars.mono)) hb2
+            (fun m hm => lt_of_lt_of_le (hb1 m ((mem_pad_bits _ _ _).mp hm)) ok2.vars.mono)
+            (length_pad_bits _ _ hk1)).frame
+            (fun a => EnvMatches a spec2.outSymEnv env) (EnvMatches_stableBelow _ _ env henv2))
+        refine s.imp ?_ ?_
+        · rintro a ⟨⟨ha, _, bs2, h5, h6⟩, ⟨_, bs1, h3, h4⟩, h7⟩
+          exact ⟨bs2, h6, ⟨h7, h5, length_pad_bits _ _ hk1, _, pad_bits_matches a _ _ _ h3, by
+            rw [bitsToNat_append_replicate, h4]⟩, ha⟩
+        · rintro a ⟨as, _, ⟨h5, bs, h6, h7⟩, ha⟩
+          obtain ⟨h8, h9⟩ := hval v1 v2
+          rw [← h7] at h8 h9
+          exact ⟨ha, le_of_eq h5, bs, h6, h8.trans hv3, h9⟩
+      · exact ⟨fun a h => absurd h.2.1.1 hk1, fun a h => absurd h.2.1.1 hk1⟩
+    refine ((s1.imp (Post' := fun a => EnvMatches a spec1.outSymEnv env ∧
+      bitsMatch a spec1.bits v1 ∧
+        evalTerm gconf a (simpleSymValToTerm sv) (macrosOf specs) = Except.ok v2)
+      (fun a ha => ⟨ha, hTenv a ha⟩) (fun a h => ⟨h.1.1, h.1.2, h.2⟩))).trans
+      (s2.trans s3 ok2.vars.mono hf2) ok1.vars.mono hf1
+  · intro env a ha
+    obtain ⟨v1, hv1⟩ := ok1.defined env a ha
+    obtain ⟨v2, hv2, _⟩ := resolveSimpleExpr_correct symEnv e2 env a sv ha h0
+    exact ⟨_, (hconcrete env _).mpr ⟨v1, v2, hv1, hv2, rfl⟩⟩
+
+theorem seExprBitwiseNonConstShift_facts {c : ZKConfig} (gconf : GlobalConfig c)
+    (sconf : SymExecConfig c) (symEnv : SymEnv c) (e1 e2 : SimpleExpr c)
+    (f_shift : Nat → Bits → Bits) (g : Nat → Nat → Nat) (hf : ShiftFnOk c f_shift g) (ltP : Bool)
+    (espec : ExprSpec c)
+    (heq : seExprBitwiseNonConstShift gconf sconf symEnv e1 e2 f_shift ltP = Except.ok espec) :
+    (∀ id, espec.outSymEnv.contains id = symEnv.contains id) ∧
+      ∀ badName, FormulaNamesBelow espec.f badName := by
+  simp only [seExprBitwiseNonConstShift] at heq
+  cases h0 : resolveSimpleExpr symEnv e2 with
+  | error msg => rw [h0] at heq; simp at heq
+  | ok sv =>
+  rw [h0] at heq
+  simp only at heq
+  cases h1 : binexpn gconf { sconf with nextVarId := sconf.nextVarId + 1 } symEnv e1 with
+  | error msg => rw [h1] at heq; simp at heq
+  | ok spec1 =>
+  rw [h1] at heq
+  simp only at heq
+  cases h2 : binexpn gconf { sconf with nextVarId := spec1.nextVarId } spec1.outSymEnv e2 with
+  | error msg => rw [h2] at heq; simp at heq
+  | ok spec2 =>
+  rw [h2] at heq
+  simp only [Except.ok.injEq] at heq
+  have ok1 := binexpn_ok gconf _ symEnv e1 spec1 h1
+  have ok2 := binexpn_ok gconf _ spec1.outSymEnv e2 spec2 h2
+  subst heq
+  apply bitwiseResult_facts
+  · intro id
+    simp only [ok2.domain, ok1.domain]
+  · intro badName
+    exact FormulaNamesBelow_mkAnd _ _ _ (ok1.vars.names badName) (FormulaNamesBelow_mkAnd _ _ _
+      (ok2.vars.names badName)
+      ((nonConstShift_aux_vars gconf _ (fun _ => True) f_shift g hf _ _ _ (fun _ _ => trivial)
+        (fun badName => simpleSymValToTerm_names_below sv badName) (fun _ _ => trivial)
+        (fun _ _ => trivial)).names badName))
+
 
 theorem seExprBitwiseSHL_correct {c : ZKConfig} (gconf : GlobalConfig c)
     (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD)
@@ -1820,7 +2829,13 @@ theorem seExprBitwiseSHL_correct {c : ZKConfig} (gconf : GlobalConfig c)
   cases h2 : tryEvalSimpleExprToFFValue symEnv e2 with
   | error msg =>
       rw [h2] at heq
-      exact seExprBitwiseSHLNonConstShift_correct gconf specs sconf e1 e2 symEnv hbelow espec heq
+      exact seExprBitwiseNonConstShift_correct gconf specs sconf e1 e2 _ _ (shl_bits_fnOk c) false
+        evalShl (fun v1 v2 =>
+          ⟨by rw [evalShl_eq, BitVec.toNat_shiftLeft, toNat_ofNat_val],
+            fun h => absurd h (by simp)⟩) _
+        (evalExpr_bop_ok_iff BinOp.shl evalShl e1 e2 (fun env v1 v2 h1 h2 => by
+          simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, h1, h2]))
+        symEnv hbelow espec heq
   | ok v2 =>
       rw [h2] at heq
       exact seExprBitwiseConstShift_correct gconf specs sconf symEnv e1 e2 v2 h2 _ false _
@@ -1838,16 +2853,9 @@ theorem seExprBitwiseSHL_facts {c : ZKConfig} (gconf : GlobalConfig c)
       ∀ badName, FormulaNamesBelow espec.f badName := by
   simp only [seExprBitwiseSHL] at heq
   split at heq
-  · simp [seExprBitwiseSHLNonConstShift] at heq
+  · exact seExprBitwiseNonConstShift_facts gconf sconf symEnv e1 e2 _ _ (shl_bits_fnOk c) _
+      espec heq
   · exact seExprBitwiseConstShift_facts gconf sconf symEnv e1 _ _ espec heq
-
-theorem seExprBitwiseSHRNonConstShift_correct {c : ZKConfig} (gconf : GlobalConfig c)
-    (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (e1 e2 : SimpleExpr c) :
-    TranslatesExprCorrectly gconf sconf specs
-      (fun env => Corellzk2smt.Language.Core.Semantics.Basic.evalExpr env
-        (Expr.bop BinOp.shr e1 e2))
-      (fun symEnv => seExprBitwiseSHRNonConstShift gconf sconf symEnv e1 e2) := by
-  sorry
 
 theorem seExprBitwiseSHR_correct {c : ZKConfig} (gconf : GlobalConfig c)
     (specs : List (FuncSpec c)) (sconf : SymExecConfig c) (md : CmdMD)
@@ -1861,7 +2869,11 @@ theorem seExprBitwiseSHR_correct {c : ZKConfig} (gconf : GlobalConfig c)
   cases h2 : tryEvalSimpleExprToFFValue symEnv e2 with
   | error msg =>
       rw [h2] at heq
-      exact seExprBitwiseSHRNonConstShift_correct gconf specs sconf e1 e2 symEnv hbelow espec heq
+      exact seExprBitwiseNonConstShift_correct gconf specs sconf e1 e2 _ _ (shr_bits_fnOk c) true
+        evalShr evalShr_val _
+        (evalExpr_bop_ok_iff BinOp.shr evalShr e1 e2 (fun env v1 v2 h1 h2 => by
+          simp only [Corellzk2smt.Language.Core.Semantics.Basic.evalExpr, h1, h2]))
+        symEnv hbelow espec heq
   | ok v2 =>
       rw [h2] at heq
       exact seExprBitwiseConstShift_correct gconf specs sconf symEnv e1 e2 v2 h2 _ true _
@@ -1879,7 +2891,8 @@ theorem seExprBitwiseSHR_facts {c : ZKConfig} (gconf : GlobalConfig c)
       ∀ badName, FormulaNamesBelow espec.f badName := by
   simp only [seExprBitwiseSHR] at heq
   split at heq
-  · simp [seExprBitwiseSHRNonConstShift] at heq
+  · exact seExprBitwiseNonConstShift_facts gconf sconf symEnv e1 e2 _ _ (shr_bits_fnOk c) _
+      espec heq
   · exact seExprBitwiseConstShift_facts gconf sconf symEnv e1 _ _ espec heq
 
 end Corellzk2smt.SymExec.Correctness.BitwiseExprCorrectness

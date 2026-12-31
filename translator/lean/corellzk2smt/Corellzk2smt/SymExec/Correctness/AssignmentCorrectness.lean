@@ -17,8 +17,7 @@ itself:
   concrete side uses. That sharing is what makes soundness/completeness hold with the *same*
   assignment throughout (see `seEvalExprConcreteValue_correct`).
 - `seEvalAssignmentNonConst_correct` -- the general path, built directly from `seEvalExpr_correct`
-  (below), not from `seEvalExpr_isError`'s current vacuity -- so it keeps working unchanged once
-  `seEvalExpr_correct` is discharged for real.
+  (below).
 - `seEvalAssignment_correct` -- pure dispatch: `seEvalAssignment` tries `Const` first and only
   ever falls back to `NonConst` on error, so its success cases coincide exactly with `Const`'s.
 
@@ -26,8 +25,7 @@ Together these compose (via `SimpleCmdCorrectness.lean`) into `H_simple_holds`.
 
 Also states `seEvalExpr_correct` -- the `TranslatesExprCorrectly` contract `seEvalExpr` needs to
 satisfy, proved by pure dispatch to each `seExprXXX_correct` (`ArithExprCorrectness.lean`/
-`BoolExprCorrectness.lean`/`BitwiseExprCorrectness.lean`). All of them are proved, except the
-shifts by an amount that is not a constant, which are not implemented yet.
+`BoolExprCorrectness.lean`/`BitwiseExprCorrectness.lean`). All of them are proved.
 -/
 
 namespace Corellzk2smt.SymExec.Correctness.AssignmentCorrectness
@@ -164,8 +162,7 @@ theorem seEvalExprConcreteValue_correct {c : ZKConfig} (md : CmdMD) (gconf : Glo
     i.e. a `TranslatesExprCorrectly` fact. Pure dispatch on `e`'s shape/operator to the matching
     `seExprXXX_correct` (`ArithExprCorrectness.lean`/`BoolExprCorrectness.lean`/
     `BitwiseExprCorrectness.lean`), exactly mirroring `seEvalExpr`'s own dispatch -- all of
-    them are proved, except the shifts by an amount that is not a constant, which are not
-    implemented yet. -/
+    them are proved. -/
 theorem seEvalExpr_correct {c : ZKConfig} (gconf : GlobalConfig c) (specs : List (FuncSpec c))
     (sconf : SymExecConfig c) (md : CmdMD) (e : Expr c) :
     TranslatesExprCorrectly gconf sconf specs
@@ -1004,8 +1001,7 @@ theorem seEvalExpr_neg_eq {c : ZKConfig} (md : CmdMD) (gconf : GlobalConfig c)
       exact ⟨v, rfl, rfl, rfl⟩
 
 /-- `seEvalAssignmentNonConst` correctly translates `evalAssign`, *given* `seEvalExpr_correct`'s
-    contract -- built directly from it (not from `seEvalExpr_isError`'s current vacuity), so this
-    proof keeps working unchanged once that `sorry` is discharged for real: binding `exprSpec`'s
+    contract: binding `exprSpec`'s
     result to `id` (`EnvMatches_setVar`) is the only new step over what `seEvalExpr_correct`
     itself already provides. -/
 theorem seEvalAssignmentNonConst_correct {c : ZKConfig} (gconf : GlobalConfig c)

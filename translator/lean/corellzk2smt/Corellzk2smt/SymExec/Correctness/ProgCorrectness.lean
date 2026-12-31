@@ -27,14 +27,7 @@ into what the conditional `TranslatesCorrectly` actually buys at the whole-progr
 
 1. `H_simple` drops out as a *parameter* entirely, replaced by `H_simple_holds`
    (`SimpleCmdCorrectness.lean`) -- kept as a theorem (not reintroduced as an assumed parameter)
-   so every call site still just invokes it by name, but its proof is an honest `sorry`:
-   `seSimpleCmd` is currently a permanent `"TBD"` stub,
-   so it *could* be discharged vacuously (the success hypothesis inside `TranslatesCorrectly` can
-   never fire), but proving it that way would be proving the wrong thing -- true only because
-   nothing is implemented yet, not because simple commands actually translate correctly. Leaving
-   it a `sorry` keeps that gap visible, and keeps every consumer routing through this one
-   statement of `TranslatesCorrectly` for `seSimpleCmd`/`evalSimpleCmd` instead of ever unfolding
-   `seSimpleCmd` directly to reach its error case.
+   so every call site still just invokes it by name, instead of ever unfolding `seSimpleCmd`.
 
 2. [REMOVED 2026] `WellShapedCom`/`WellShapedCmds`/`WellShapedProg`/`WellShapedProgBodies` and
    every `hshaped`/`hwsp` *parameter* are gone entirely -- both the definitions themselves
