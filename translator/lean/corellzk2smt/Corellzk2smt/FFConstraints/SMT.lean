@@ -127,7 +127,8 @@ def printFormula {c : ZKConfig} (gconf : GlobalConfig c)
   (stream : IO.FS.Stream) (f : FFFormula c) (level : Nat)
   (indent: Bool) (escape: Bool)
   : IO Unit := do
-  let sp := if indent then getIndent gconf level else ""
+  -- without indentation, a space is still needed to separate the subformulas
+  let sp := if indent then getIndent gconf level else " "
   let nl := if indent then "\n" else ""
   match f with
   | .true  => stream.putStr s!"{sp}true{nl}"
@@ -210,7 +211,7 @@ end
 
 /- Prints one macro as a SMT defined function -/
 def printMacro {c : ZKConfig} (gconf : GlobalConfig c)
-  (stream : IO.FS.Stream) (m : FFMacro c) : IO Unit := do
+  (stream : IO.FS.Stream) (m : FFMacro c) (indent : Bool) : IO Unit := do
   stream.putStr s!"(define-fun {m.name} ("
   let paramStrs := m.params.map (fun var =>
     match var with
@@ -219,23 +220,23 @@ def printMacro {c : ZKConfig} (gconf : GlobalConfig c)
   )
   stream.putStr (String.intercalate " " paramStrs)
   stream.putStrLn ") Bool"
-  printFormula gconf stream m.body 1 true false
+  printFormula gconf stream m.body 1 indent false
   stream.putStrLn ")"
 
 /- Prints all macros as SMT defined functions -/
 def printMacros {c : ZKConfig} (gconf : GlobalConfig c)
-  (stream : IO.FS.Stream) (ms : List (FFMacro c)) : IO Unit := do
+  (stream : IO.FS.Stream) (ms : List (FFMacro c)) (indent : Bool) : IO Unit := do
   match ms with
   | [] => return ()
   | m :: rest =>
-      printMacro gconf stream m
+      printMacro gconf stream m indent
       stream.putStrLn ""
       stream.putStrLn ""
-      printMacros gconf stream rest
+      printMacros gconf stream rest indent
 
 /- Prints the entire constraint system as SMT formulas -/
 def printConstraintSystem {c : ZKConfig} (gconf : GlobalConfig c)
-  (stream : IO.FS.Stream) (sys : FFConstraintSystem c) : IO Unit := do
+  (stream : IO.FS.Stream) (sys : FFConstraintSystem c) (indent : Bool) : IO Unit := do
   match mainFormula gconf sys with
   | Except.error e => stream.putStrLn s!"Error: {e}"
   | Except.ok (f, vars) =>
@@ -267,10 +268,10 @@ def printConstraintSystem {c : ZKConfig} (gconf : GlobalConfig c)
         stream.putStrLn " Bool)"
   stream.putStrLn ""
   -- Macros
-  printMacros gconf stream sys.macros.reverse -- we assume main is first
+  printMacros gconf stream sys.macros.reverse indent -- we assume main is first
   -- Main formula
   stream.putStrLn "(assert "
-  printFormula gconf stream f 1 true false
+  printFormula gconf stream f 1 indent false
   stream.putStrLn ")"
   stream.flush
 
@@ -319,7 +320,8 @@ def printMacros_asJSON {c : ZKConfig} (gconf : GlobalConfig c)
       if rest != [] then stream.putStrLn ","
       printMacros_asJSON gconf stream rest
 
-/- Prints a constraint system as JSON -/
+/- Prints a constraint system as JSON. The formulas are never indented, since they are inside JSON
+   strings, which cannot have line breaks. -/
 def printConstraintSystem_asJSON {c : ZKConfig} (gconf : GlobalConfig c)
   (stream : IO.FS.Stream) (sys : FFConstraintSystem c) : IO Unit := do
   match mainFormula gconf sys with

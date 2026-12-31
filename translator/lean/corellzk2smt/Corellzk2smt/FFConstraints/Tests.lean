@@ -131,7 +131,7 @@ private def mkCaptureStream : IO (IO.FS.Stream × IO.Ref String) := do
   let (stream, ref) ← mkCaptureStream
   printFormula gconf5 stream (.bool 1 : FFFormula F5) 0 false false
   let result ← ref.get
-  if result == "b_1" then IO.println "OK"
+  if result == " b_1" then IO.println "OK"
   else IO.println s!"FAIL: expected ' b_1', got '{result}'"
 
 -- printMacro: FF params get sort FFp, bool params get sort Bool
@@ -142,7 +142,7 @@ private def m_vars : FFMacro F5 := {
 }
 #eval do
   let (stream, ref) ← mkCaptureStream
-  printMacro gconf5 stream m_vars
+  printMacro gconf5 stream m_vars true
   let result ← ref.get
   let expected :=
   "(define-fun check ((v_0 FFp) (b_1 Bool)) Bool\n" ++
@@ -182,12 +182,12 @@ private def sys_ff_var : FFConstraintSystem F5 := {
     "    \"main\": {\n" ++
     "        \"params\": [{ \"name\": \"v_0\", \"type\": \"ff\" }],\n" ++
     "        \"vars_info\": {},\n" ++
-    "        \"formula\": \"(= v_0 0) \"\n" ++
+    "        \"formula\": \" (= v_0 0) \"\n" ++
     "     }\n" ++
     "  },\n" ++
     "  \"main\": {\n" ++
     "    \"vars\": [{ \"name\": \"v_0\", \"type\": \"ff\" }],\n" ++
-    "    \"formula\": \"(main v_0) \" }\n" ++
+    "    \"formula\": \" (main v_0) \" }\n" ++
     "}\n"
   if result == expected then IO.println "OK"
   else IO.println s!"FAIL:\nexpected: '{expected}'\ngot:      '{result}'"
@@ -209,12 +209,12 @@ private def sys_bool_var : FFConstraintSystem F5 := {
     "    \"main\": {\n" ++
     "        \"params\": [{ \"name\": \"b_2\", \"type\": \"bool\" }],\n" ++
     "        \"vars_info\": {},\n" ++
-    "        \"formula\": \"b_2 \"\n" ++
+    "        \"formula\": \" b_2 \"\n" ++
     "     }\n" ++
     "  },\n" ++
     "  \"main\": {\n" ++
     "    \"vars\": [{ \"name\": \"b_2\", \"type\": \"bool\" }],\n" ++
-    "    \"formula\": \"(main b_2) \" }\n" ++
+    "    \"formula\": \" (main b_2) \" }\n" ++
     "}\n"
   if result == expected then IO.println "OK"
   else IO.println s!"FAIL:\nexpected: '{expected}'\ngot:      '{result}'"

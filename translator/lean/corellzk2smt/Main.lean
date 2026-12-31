@@ -90,9 +90,10 @@ def prettyPrinting
 
 
 /- Symbolic execution -/
-def symExec (c : ZKConfig) (gconf : GlobalConfig c) (p : Parsed) (inFile : String) (outStream : IO.FS.Stream) : IO Unit := do
+def symExec (c : ZKConfig) (gconf : GlobalConfig c) (p : Parsed) (inFile : String) (outStream : IO.FS.Stream) : IO UInt32 := do
      if p.hasFlag "removeuseless2iter" then
-       throw <| IO.userError "-ru2i is only supported with -pp, use -ru for symbolic execution"
+       IO.eprintln s!"Error: -ru2i is only supported with -pp, use -ru for symbolic execution"
+       return 1
      IO.println s!"Parsing {inFile}..."
      let initialState ← ParserM.fromFile gconf inFile
      let (prog,_) ← StateT.run (@parseProg c) initialState
@@ -108,7 +109,8 @@ def symExec (c : ZKConfig) (gconf : GlobalConfig c) (p : Parsed) (inFile : Strin
      let mainFunc := p.flag! "main" |>.as! String
      match @seExecProg c gconf progToExec mainFunc with
      | Except.error e =>
-         IO.println s!"Error during symbolic execution: {e}"
+         IO.eprintln s!"Error during symbolic execution: {e}"
+         return 1
      | Except.ok constraints =>
          let bytes ← IO.mkRef 0
          let outStream := countingStream outStream bytes
@@ -116,7 +118,7 @@ def symExec (c : ZKConfig) (gconf : GlobalConfig c) (p : Parsed) (inFile : Strin
          | "smtlib" =>
             IO.println s!"Generating encoding using SMT-LIB format..."
             IO.println s!""
-            @printConstraintSystem c gconf outStream constraints
+            @printConstraintSystem c gconf outStream constraints (p.hasFlag "indent_formula")
             outStream.flush
          | "json" =>
             IO.println s!"Generating encoding using JSON format..."
@@ -124,13 +126,14 @@ def symExec (c : ZKConfig) (gconf : GlobalConfig c) (p : Parsed) (inFile : Strin
             @printConstraintSystem_asJSON c gconf outStream constraints
             outStream.flush
          | fmt =>
-            IO.println s!"Unsupported SMT output format: {fmt}."
-            return
+            IO.eprintln s!"Unsupported SMT output format: {fmt}."
+            return 1
          if p.hasFlag "stats" then
            let st := computeStats constraints
            IO.println s!"stats: bytes={← bytes.get} ff_vars={st.ffVars} bool_vars={st.boolVars} \
 atoms={st.atoms} term_size={st.size} \
 atoms_expanded={st.atomsExpanded} term_size_expanded={st.sizeExpanded}"
+         return 0
 
 
 
@@ -155,13 +158,19 @@ def corellzk2smtRunner (p : Parsed) : IO UInt32 := do
     IO.getStdout
   --
   -- Now we can do the action specified by the user
-  if p.hasFlag "prettyprint" then
-     prettyPrinting zkConfig gconf p input outStream
-  else if p.hasFlag "symbolicexec" then
-     symExec zkConfig gconf p input outStream
-  else
-     IO.println "No action specified. Use --help for more information."
-  return 0
+  let code ←
+    if p.hasFlag "prettyprint" then
+      prettyPrinting zkConfig gconf p input outStream
+      pure 0
+    else if p.hasFlag "symbolicexec" then
+      symExec zkConfig gconf p input outStream
+    else
+      IO.eprintln "No action specified. Use --help for more information."
+      pure 1
+  -- don't leave an empty/partial output file behind on failure
+  if code != 0 && p.hasFlag "output" then
+    try IO.FS.removeFile (p.flag! "output" |>.as! String) catch _ => pure ()
+  return code
 
 
 /- Commandline options -/
@@ -180,6 +189,7 @@ def corellzk2smtCli : Cmd := `[Cli|
     m, main : String;        "The main function for symbolic execution (default: main)"
     o, output : String;      "The output file. If not provided, the standard output is used."
     smt2, smt2_format : String;  "The format of the SMT output (smtlib,json). Default is smtlib."
+    indent, indent_formula;  "Enable indentation when printing formulas (smtlib format only)."
     stats;                   "With -se: print size statistics of the generated formula \
     (bytes, variables, atomic constraints, term size; also with macro calls expanded)."
     boolscm, boolean_scheme : String; "Encoding of boolean variables for bits (range, mul). \
