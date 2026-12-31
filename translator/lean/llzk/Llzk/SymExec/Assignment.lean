@@ -29,7 +29,7 @@ def evalExpr {c : ZKConfig}
     | .add => Except.ok (SymFFVar.const (evalAdd v1 v2))
     | .sub => Except.ok (SymFFVar.const (evalSub v1 v2))
     | .mul => Except.ok (SymFFVar.const (evalMul v1 v2))
-    | .div => Except.ok (SymFFVar.const (evalDiv v1 v2))
+    | .div => return SymFFVar.const (← evalDiv v1 v2)
     | .pow => Except.ok (SymFFVar.const (evalPow v1 v2))
     | .uidiv => return SymFFVar.const (← evalUidiv v1int v2int)
     | .uimod => return SymFFVar.const (← evalUimod v1int v2int)

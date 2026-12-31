@@ -200,8 +200,8 @@ def evalSub {c : ZKConfig} (v1 v2 : FF c) : FF c :=
 def evalMul {c : ZKConfig} (v1 v2 : FF c) : FF c :=
   v1 * v2
 
-def evalDiv {c : ZKConfig} (v1 v2 : FF c) : FF c :=
-  v1 / v2
+def evalDiv {c : ZKConfig} (v1 v2 : FF c) : Except String (FF c) :=
+  if v2 = 0 then Except.error "Division by zero" else Except.ok (v1 / v2)
 
 def evalPow {c : ZKConfig} (v1 v2 : FF c) : FF c :=
   let base := v1.val
@@ -321,7 +321,7 @@ def evalExpr {c : ZKConfig} (st : State c) (e : Expr c) : Except String (FF c) :
       | .add => Except.ok (evalAdd val1 val2)
       | .sub => Except.ok (evalSub val1 val2)
       | .mul => Except.ok (evalMul val1 val2)
-      | .div => Except.ok (evalDiv val1 val2)
+      | .div => evalDiv val1 val2
       | .pow => Except.ok (evalPow val1 val2)
       | .uidiv => evalUidiv val1int val2int
       | .uimod => evalUimod val1int val2int
