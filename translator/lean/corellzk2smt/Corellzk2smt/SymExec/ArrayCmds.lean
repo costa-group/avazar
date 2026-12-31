@@ -94,6 +94,24 @@ def seReadArrayConstantIdx {c : ZKConfig}
           Except.error s!"Index {indexValue.val} is out of bounds for array {a} of size {arr.size}"
       | Except.ok _ => Except.error s!"Variable {a} is not an array"
 
+/-- The formula stating that `out` is the element of `elems` at position `idx`, where the first
+    element of `elems` is at position `i`:
+
+      ite (idx = i) (out = elems[0]) (ite (idx = i+1) (out = elems[1]) (... false))
+
+    It ends with `false`, i.e., it is unsatisfiable when the index is out of bounds. -/
+def readArrayChain {c : ZKConfig} (idx : SimpleSymVal c) (out : FFVar)
+    (elems : List (SimpleSymVal c)) (i : Nat) : FFFormula c :=
+  match elems with
+  | [] => FFFormula.false
+  | elem :: rest =>
+    FFFormula.ite
+      (FFFormula.eq (simpleSymValToTerm idx) (FFTerm.val (i : FF c)))
+      (FFFormula.eq (FFTerm.var out) (simpleSymValToTerm elem))
+      (readArrayChain idx out rest (i + 1))
+
+/-- Read an array (local or global) at an index that is not known: the result is always a new
+    variable, see `readArrayChain`. -/
 def seReadArrayNonConstantIdx {c : ZKConfig}
     (md : CmdMD)
     (gconf : GlobalConfig c)
@@ -104,7 +122,20 @@ def seReadArrayNonConstantIdx {c : ZKConfig}
     (a : VarID)
     (index : SimpleExpr c)
     : Except String (CmdsSpec c) :=
-  Except.error "seReadArray: TBD"
+  match resolveSimpleExpr symEnv index with
+  | Except.error msg => Except.error msg
+  | Except.ok idx =>
+    match getVar symEnv a with
+    | Except.error msg => Except.error msg
+    | Except.ok (SymValue.array arr) =>
+      let outFFVar : FFVar := sconf.nextVarId
+      Except.ok {
+        inSymEnv := symEnv,
+        outSymEnv := setVar symEnv out (.simple (.ffvar ⟨outFFVar, none⟩)),
+        f := readArrayChain idx outFFVar arr.toList 0,
+        nextVarId := sconf.nextVarId + 1
+      }
+    | Except.ok _ => Except.error s!"Variable {a} is not an array"
 
 
 def seReadArray {c : ZKConfig}
@@ -119,8 +150,10 @@ def seReadArray {c : ZKConfig}
     : Except String (CmdsSpec c) :=
   match seReadArrayConstantIdx md gconf sconf symEnv specs out a index with
   | Except.ok spec => Except.ok spec
-  | Except.error _ =>
-    seReadArrayNonConstantIdx md gconf sconf symEnv specs out a index
+  | Except.error msg =>
+    match tryEvalSimpleExprToFFValue symEnv index with
+    | Except.ok _ => Except.error msg -- the index is constant, so this is a real error
+    | Except.error _ => seReadArrayNonConstantIdx md gconf sconf symEnv specs out a index
 
 
 

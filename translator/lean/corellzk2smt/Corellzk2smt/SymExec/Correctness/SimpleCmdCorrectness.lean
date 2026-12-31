@@ -564,13 +564,18 @@ theorem H_simple_domain_holds {c : ZKConfig} (gconf : GlobalConfig c) (specs : L
               · simp [Ne.symm heqid]
   | .read_array out a index =>
       simp only [seSimpleCmd] at heq
-      cases hconst : seReadArrayConstantIdx md gconf sconf symEnv specs out a index with
-      | error msg =>
-          simp [seReadArray, hconst, seReadArrayNonConstantIdx] at heq
-      | ok spec' =>
-          simp only [seReadArray, hconst] at heq
-          injection heq with heq
-          subst heq
+      rcases seReadArray_ok md gconf sconf symEnv specs out a index spec heq with hconst | hnc
+      case inr =>
+          obtain ⟨_, _, _, _, rfl⟩ :=
+            seReadArrayNonConstantIdx_ok md gconf sconf symEnv specs out a index spec hnc
+          intro id'
+          simp only [Corellzk2smt.SymExec.Basic.setVar, Std.TreeMap.contains_insert]
+          by_cases heqid : id' = out
+          · have hcontains : symEnv.contains out :=
+              hpre out (by simp only [definedVarsCom]; exact Std.TreeSet.mem_insert_self ..)
+            simp [heqid, hcontains]
+          · simp [Ne.symm heqid]
+      case inl =>
           simp only [seReadArrayConstantIdx] at hconst
           cases hidx : tryEvalSimpleExprToFFValue symEnv index with
           | error msg => rw [hidx] at hconst; simp at hconst
@@ -1037,13 +1042,12 @@ theorem H_simple_names_below_holds {c : ZKConfig} (gconf : GlobalConfig c)
                 trivial
     | .read_array out a index =>
         simp only [seSimpleCmd] at heq
-        cases hconst : seReadArrayConstantIdx md gconf sconf symEnv specs out a index with
-        | error msg =>
-            simp [seReadArray, hconst, seReadArrayNonConstantIdx] at heq
-        | ok spec' =>
-            simp only [seReadArray, hconst] at heq
-            injection heq with heq
-            subst heq
+        rcases seReadArray_ok md gconf sconf symEnv specs out a index spec heq with hconst | hnc
+        case inr =>
+            obtain ⟨_, _, _, _, rfl⟩ :=
+              seReadArrayNonConstantIdx_ok md gconf sconf symEnv specs out a index spec hnc
+            exact readArrayChain_names_below _ _ badName _ _
+        case inl =>
             simp only [seReadArrayConstantIdx] at hconst
             cases hidx : tryEvalSimpleExprToFFValue symEnv index with
             | error msg => rw [hidx] at hconst; simp at hconst
