@@ -4,6 +4,7 @@ import Corellzk2smt.Basic
 import Corellzk2smt.Config
 import Corellzk2smt.Language.Core.Analysis.Useless_commands
 import Corellzk2smt.FFConstraints.SMT
+import Corellzk2smt.FFConstraints.Stats
 import Corellzk2smt.SymExec.BigStep
 import Cli
 import Regex
@@ -13,6 +14,7 @@ open Corellzk2smt.Language.Core.Syntax.Parser
 open Corellzk2smt.Language.Core.Analysis.Useless_commands
 open Corellzk2smt.Config
 open Corellzk2smt.FFConstraints.SMT
+open Corellzk2smt.FFConstraints.Stats
 open Corellzk2smt.SymExec.BigStep
 
 open Cli
@@ -75,6 +77,8 @@ def symExec (c : ZKConfig) (gconf : GlobalConfig c) (p : Parsed) (inFile : Strin
      | Except.error e =>
          IO.println s!"Error during symbolic execution: {e}"
      | Except.ok constraints =>
+         let bytes ← IO.mkRef 0
+         let outStream := countingStream outStream bytes
          match p.flag! "smt2_format" |>.as! String with
          | "smtlib" =>
             IO.println s!"Generating encoding using SMT-LIB format..."
@@ -88,6 +92,12 @@ def symExec (c : ZKConfig) (gconf : GlobalConfig c) (p : Parsed) (inFile : Strin
             outStream.flush
          | fmt =>
             IO.println s!"Unsupported SMT output format: {fmt}."
+            return
+         if p.hasFlag "stats" then
+           let st := computeStats constraints
+           IO.println s!"stats: bytes={← bytes.get} ff_vars={st.ffVars} bool_vars={st.boolVars} \
+atoms={st.atoms} term_size={st.size} \
+atoms_expanded={st.atomsExpanded} term_size_expanded={st.sizeExpanded}"
 
 
 
@@ -132,6 +142,8 @@ def corellzk2smtCli : Cmd := `[Cli|
     m, main : String;        "The main function for symbolic execution (default: main)"
     o, output : String;      "The output file. If not provided, the standard output is used."
     smt2, smt2_format : String;  "The format of the SMT output (smtlib,json). Default is smtlib."
+    stats;                   "With -se: print size statistics of the generated formula \
+    (bytes, variables, atomic constraints, term size; also with macro calls expanded)."
     boolscm, boolean_scheme : String; "Encoding of boolean variables for bits (range, mul). \
     Default is range."
     ovc, out_var_crit : String; "Regular expression used to decide which variables are included in \
